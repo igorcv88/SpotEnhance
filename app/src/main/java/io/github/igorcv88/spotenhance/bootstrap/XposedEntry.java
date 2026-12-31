@@ -106,8 +106,10 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             io.github.igorcv88.spotenhance.compat.ReflectionProfile profile,
             ConfigSnapshot config,
             HookRegistry registry) {
-        // PR A foundation: zero mutation hooks registered; official Spotify starts unaltered.
-        ModuleLog.info("Visual registry ready for profile " + profile.versionName()
-                + " (frameMetrics=" + (frameMetrics != null) + ")");
+        io.github.igorcv88.spotenhance.host.VisualHost visualHost =
+                new io.github.igorcv88.spotenhance.host.VisualHost(health, frameMetrics, config);
+        pageLifecycle.addListener(visualHost);
+        visualHost.registerChromeSurfaces(classLoader, profile, registry);
+        ModuleLog.info("Chrome visual surfaces registered for profile " + profile.versionName());
     }
 }

@@ -9,7 +9,7 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 | PR | Branch -> Base | Scope | Status | Verification Gate |
 |---|---|---|---|---|
 | **PR A** | `pr-a` -> `main` | Foundation, fail-closed profiles (`9.1.94.1929` & `9.2.14.2576`), cosmetic allowlist, zero-`INTERNET` settings app, `OpticalLabActivity` + `LensShader`, sanitized diagnostics | **DONE** | `14/14` unit tests, `lintDebug` 0 errors, `assembleDebug` 0 permissions, offline DEX extractor verified on both APKs |
-| **PR B** | `pr-b` -> `pr-a` | Local GPU `RenderNode` backdrop (`BackdropCoordinator`, `BackdropSource`, 16 MiB cap, 0 idle recordings), `GlassRenderer`/`GlassSurface`, `OriginalStateStore`, `MediaSurfacePolicy`, `NavbarChromeController`, `MiniPlayerChromeController` | **NEXT (In Progress)** | TDD unit tests (host geometry/exclusion, shared backdrop idle=0, 5 tabs preserved incl. Create/Premium, IME suspend, video fallback, 100% restore) + lint + APK build |
+| **PR B** | `pr-b` -> `pr-a` | Local GPU `RenderNode` backdrop (`BackdropCoordinator`, `BackdropSource`, 16 MiB cap, 0 idle recordings), `GlassRenderer`/`GlassSurface`, `OriginalStateStore`, `MediaSurfacePolicy`, `NavbarChromeController`, `MiniPlayerChromeController` | **Implemented locally** | TDD unit tests (host geometry/exclusion, shared backdrop idle=0, 5 tabs preserved incl. Create/Premium, IME suspend, video fallback, 100% restore) + lint + APK build |
 | **PR C** | `pr-c` -> `pr-b` | Expanded `NowPlayingActivity`, `WindowInsets` immersion (public APIs), read-only `VisualTrackState` + `TransitionEpoch` dedup, bounded `ArtworkPalette` (zero network), `VisualTransitionController` (`180–320 ms`, respects animators disabled, video/Canvas bypass) | **PLANNED (This Wave)** | TDD unit tests (`A->B->C` fast skip cancel, `B->A` return, image error, animators off, video active bypass, immersion flag restore) + lint + APK build |
 | **PR D** | `pr-d` -> `pr-c` | Home, mixes, playlists, albums, and Search sticky appbars/chrome; RecyclerView/Compose recycling identity guards; selective depth budget (no per-card offscreen capture) | **BACKLOG (Future Wave)** | Fast scroll, tab switch, long lists, sticky headers, zero recycled-item state leak |
 | **PR E** | `pr-e` -> `pr-d` | Bottom sheets, context menus, decorative queue chrome, and native lyrics surface styling (existing Spotify lyrics only; zero external lyrics/unlocks) | **BACKLOG (Future Wave)** | Drag/dismiss, IME, hit-testing, TalkBack contrast, clean 100% restore |
@@ -34,13 +34,13 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] Handoff & backlog documentation (`docs/HANDOFF.md`, `docs/BACKLOG.md`).
 
 ### PR B — Renderer + Navbar + Mini-Player
-- [ ] `host/OriginalStateStore`: `WeakHashMap` state capture, native mutation replay, 100% restoration.
-- [ ] `host/ViewTreeAdapter`: window geometry (`RTL`, translation, scroll, insets) + foreground glass exclusion in `collectBackdropViews`.
-- [ ] `host/MediaSurfacePolicy`: live `SurfaceView` / `TextureView` / `VideoSurfaceView` detection (`SAMPLEABLE_CONTENT` vs `ACTIVE_VIDEO_SURFACE`).
-- [ ] `host/VisualHost`: per-Activity coordinator & lifecycle cleanup.
-- [ ] `glass/SceneFrame`, `glass/BackdropSource`, `glass/BackdropCoordinator` (shared bottom-chrome recording, 0 idle recordings, 16 MiB GPU cap), `glass/FrameScheduler`.
-- [ ] `glass/GlassRenderer` & `glass/GlassSurface`: per-lens `LensShader` + `blurNode` + `clipNode` + cached `RenderEffect` + safe non-HW canvas fallback.
-- [ ] `features/chrome/NavbarChromeController` & `MiniPlayerChromeController` + `XposedEntry` registration via `HookRegistry`.
+- [x] `host/OriginalStateStore`: `WeakHashMap` state capture, native mutation replay, 100% restoration.
+- [x] `host/ViewTreeAdapter`: window geometry (`RTL`, translation, scroll, insets) + foreground glass exclusion in `collectBackdropViews`.
+- [x] `host/MediaSurfacePolicy`: live `SurfaceView` / `TextureView` / `VideoSurfaceView` detection (`SAMPLEABLE_CONTENT` vs `ACTIVE_VIDEO_SURFACE`).
+- [x] `host/VisualHost`: per-Activity coordinator & lifecycle cleanup.
+- [x] `glass/SceneFrame`, `glass/BackdropSource`, `glass/BackdropCoordinator` (shared bottom-chrome recording, 0 idle recordings, 16 MiB GPU cap), `glass/FrameScheduler`.
+- [x] `glass/GlassRenderer` & `glass/GlassSurface`: per-lens `LensShader` + `blurNode` + `clipNode` + cached `RenderEffect` + safe non-HW canvas fallback.
+- [x] `features/chrome/NavbarChromeController` & `MiniPlayerChromeController` + `XposedEntry` registration via `HookRegistry`.
 
 ### PR C — Expanded Now Playing + Track Transitions
 - [ ] `motion/TransitionEpoch` & `motion/VisualTrackState` (immutable, generation-deduped, zero retained Spotify objects).

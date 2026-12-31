@@ -1,0 +1,151 @@
+package io.github.igorcv88.spotenhance.host;
+
+import android.annotation.TargetApi;
+import android.app.Activity;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
+import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
+import io.github.igorcv88.spotenhance.bootstrap.HookRegistry;
+import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
+import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
+import io.github.igorcv88.spotenhance.features.chrome.MiniPlayerChromeController;
+import io.github.igorcv88.spotenhance.features.chrome.NavbarChromeController;
+import io.github.igorcv88.spotenhance.glass.BackdropCoordinator;
+import io.github.igorcv88.spotenhance.glass.GlassRenderer;
+import io.github.igorcv88.spotenhance.telemetry.FrameMetrics;
+
+/**
+ * Owns per-Activity window glass coordinators and chrome controllers for
+ * {@code SpotifyMainActivity}, releasing GPU {@code RenderNode} display lists on stop/destroy.
+ */
+@TargetApi(33)
+public final class VisualHost implements PageLifecycle.Listener {
+    public static final String MAIN_ACTIVITY_CLASS = "com.spotify.music.SpotifyMainActivity";
+
+    private static final class WindowSession {
+        final OriginalStateStore stateStore = new OriginalStateStore();
+        final BackdropCoordinator coordinator;
+        final GlassRenderer renderer;
+        final NavbarChromeController navbar;
+        final MiniPlayerChromeController miniPlayer;
+        final View decorView;
+        final ViewTreeObserver.OnGlobalLayoutListener layoutWatcher;
+
+        WindowSession(
+                View decorView,
+                FeatureHealth health,
+                FrameMetrics frameMetrics,
+                ConfigSnapshot config) {
+            this.decorView = decorView;
+            this.coordinator = new BackdropCoordinator(decorView, health, frameMetrics);
+            this.renderer = new GlassRenderer(health, frameMetrics);
+            this.navbar = new NavbarChromeController(stateStore, coordinator, renderer, health);
+            this.miniPlayer = new MiniPlayerChromeController(stateStore, coordinator, renderer, health);
+            this.layoutWatcher = () -> {
+                navbar.scanAndBindHierarchy(decorView, config);
+                miniPlayer.scanAndBindHierarchy(decorView, config);
+            };
+            ViewTreeObserver vto = decorView.getViewTreeObserver();
+            if (vto != null && vto.isAlive()) {
+                vto.addOnGlobalLayoutListener(layoutWatcher);
+            }
+        }
+
+        void bind(ConfigSnapshot config) {
+            navbar.scanAndBindHierarchy(decorView, config);
+            miniPlayer.scanAndBindHierarchy(decorView, config);
+        }
+
+        void destroy() {
+            ViewTreeObserver vto = decorView.getViewTreeObserver();
+            if (vto != null && vto.isAlive()) {
+                vto.removeOnGlobalLayoutListener(layoutWatcher);
+            }
+            navbar.restoreAll();
+            miniPlayer.restoreAll();
+            coordinator.release();
+            stateStore.restoreAll();
+        }
+    }
+
+    private final FeatureHealth health;
+    private final FrameMetrics frameMetrics;
+    private final ConfigSnapshot config;
+    private final Map<Activity, WindowSession> sessions = new WeakHashMap<>();
+
+    private final OriginalStateStore sharedHookStore = new OriginalStateStore();
+    private NavbarChromeController globalGradientHook;
+    private MiniPlayerChromeController globalMiniHook;
+
+    public VisualHost(FeatureHealth health, FrameMetrics frameMetrics, ConfigSnapshot config) {
+        this.health = health == null ? new FeatureHealth() : health;
+        this.frameMetrics = frameMetrics;
+        this.config = config == null ? ConfigSnapshot.bootstrapDefault() : config;
+    }
+
+    public void registerChromeSurfaces(
+            ClassLoader classLoader,
+            ReflectionProfile profile,
+            HookRegistry registry) {
+        BackdropCoordinator placeholderCoordinator = new BackdropCoordinator(null, health, frameMetrics);
+        GlassRenderer sharedRenderer = new GlassRenderer(health, frameMetrics);
+
+        globalGradientHook = new NavbarChromeController(sharedHookStore, placeholderCoordinator, sharedRenderer, health);
+        registry.registerSurface(
+                NavbarChromeController.SURFACE_NAME,
+                "com.spotify.mainlayout.ui.view.gradient.MainLayoutGradientView",
+                false,
+                config,
+                profile,
+                () -> globalGradientHook.installHooks(classLoader, profile, config),
+                () -> globalGradientHook.restoreAll());
+
+        globalMiniHook = new MiniPlayerChromeController(sharedHookStore, placeholderCoordinator, sharedRenderer, health);
+        registry.registerSurface(
+                MiniPlayerChromeController.SURFACE_NAME,
+                "com.spotify.mainlayout.ui.view.containers.MainLayoutContentContainerView",
+                false,
+                config,
+                profile,
+                () -> globalMiniHook.installHooks(classLoader, profile, config),
+                () -> globalMiniHook.restoreAll());
+    }
+
+    @Override
+    public synchronized void onActivityResumed(Activity activity) {
+        if (activity == null || !MAIN_ACTIVITY_CLASS.equals(activity.getClass().getName())) {
+            return;
+        }
+        Window window = activity.getWindow();
+        View decor = window == null ? null : window.getDecorView();
+        if (decor == null) return;
+        WindowSession session = sessions.get(activity);
+        if (session == null) {
+            session = new WindowSession(decor, health, frameMetrics, config);
+            sessions.put(activity, session);
+        }
+        session.bind(config);
+    }
+
+    @Override
+    public synchronized void onActivityStopped(Activity activity) {
+        WindowSession session = activity == null ? null : sessions.remove(activity);
+        if (session != null) {
+            session.destroy();
+        }
+    }
+
+    @Override
+    public synchronized void onActivityDestroyed(Activity activity) {
+        WindowSession session = activity == null ? null : sessions.remove(activity);
+        if (session != null) {
+            session.destroy();
+        }
+    }
+}
