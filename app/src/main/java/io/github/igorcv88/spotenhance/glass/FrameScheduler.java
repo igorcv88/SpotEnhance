@@ -3,6 +3,8 @@ package io.github.igorcv88.spotenhance.glass;
 import android.view.View;
 import android.view.ViewTreeObserver;
 
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
+
 /**
  * Localized scroll/layout damage observer that triggers backdrop invalidation only when live
  * geometry or scrolled content changes, with zero idle timers and clean lifecycle cancellation.
@@ -99,7 +101,11 @@ public final class FrameScheduler {
             cb = onDirtyCallback;
         }
         if (cb != null) {
-            cb.run();
+            try {
+                cb.run();
+            } catch (Throwable failure) {
+                ModuleLog.error("Backdrop invalidation failed", failure);
+            }
         }
     }
 }

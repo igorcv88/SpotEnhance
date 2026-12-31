@@ -11,11 +11,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.BiConsumer;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
 import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.glass.BackdropCoordinator;
 import io.github.igorcv88.spotenhance.glass.FrameScheduler;
@@ -55,7 +57,6 @@ public final class MiniPlayerChromeController {
     private final GlassRenderer renderer;
     private final FeatureHealth health;
     private final Map<View, BoundMini> boundMiniBars = new WeakHashMap<>();
-    private final List<XC_MethodHook.Unhook> unhooks = new ArrayList<>();
 
     public MiniPlayerChromeController(
             OriginalStateStore stateStore,
@@ -138,79 +139,80 @@ public final class MiniPlayerChromeController {
         entry.surface.updateConfig(config, density, radiusPx, true);
 
         coordinator.registerGlassHost(SURFACE_NAME, miniBar);
-        miniBar.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, Math.max(1, view.getWidth()), Math.max(1, view.getHeight()), radiusPx);
-            }
-        });
-        miniBar.setClipToOutline(true);
-        miniBar.setBackground(entry.surface);
-        miniBar.setBackgroundTintList(null);
+        if (miniBar.getBackground() != entry.surface) {
+            stateStore.clipDecorated(miniBar, new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, Math.max(1, view.getWidth()), Math.max(1, view.getHeight()), radiusPx);
+                }
+            });
+        }
+        stateStore.decorate(miniBar, entry.surface);
     }
 
     public synchronized void scanAndBindHierarchy(View windowRoot, ConfigSnapshot config) {
         if (windowRoot == null || config == null || !config.isSurfaceEnabled(SURFACE_NAME)) {
             return;
         }
+        // Ids only: the container class is shared with the navigation bar and banner slots.
         View mini = ViewTreeAdapter.findFirstByEntryNames(windowRoot, ViewTreeAdapter.MINI_PLAYER_IDS);
-        if (mini == null) {
-            mini = ViewTreeAdapter.findFirstByClassName(
-                    windowRoot, "com.spotify.mainlayout.ui.view.containers.MainLayoutContentContainerView");
-        }
         if (mini != null) {
             bindMiniPlayer(mini, config);
         }
     }
 
-    public synchronized void installHooks(
+    /**
+     * Observes host background updates of the mini-player container. The hook only reports the
+     * view; the caller routes it to the controller of the window that owns it.
+     */
+    public static List<XC_MethodHook.Unhook> installHooks(
             ClassLoader classLoader,
             ReflectionProfile profile,
-            ConfigSnapshot config) throws ReflectiveOperationException {
+            BiConsumer<View, Float> onHostBackgroundChanged) throws ReflectiveOperationException {
         Method setBgColor = (Method) profile.resolveMethod("mini.backgroundSet", classLoader);
         Method getCornerRadius = (Method) profile.resolveMethod("mini.cornerRadiusGet", classLoader);
-
+        List<XC_MethodHook.Unhook> unhooks = new ArrayList<>(1);
         unhooks.add(XposedBridge.hookMethod(setBgColor, new XC_MethodHook() {
             @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if (!(param.thisObject instanceof View container) || param.args.length == 0) return;
-                if (param.args[0] instanceof Long composeColor) {
-                    stateStore.recordComposeColor(container, composeColor);
-                }
-            }
-
-            @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                if (!(param.thisObject instanceof View container)) return;
-                if (!config.isSurfaceEnabled(SURFACE_NAME)) return;
-                BoundMini entry = boundMiniBars.get(container);
-                if (entry == null) {
-                    bindMiniPlayer(container, config);
-                    entry = boundMiniBars.get(container);
-                }
-                if (entry != null) {
-                    try {
-                        Object rawDp = getCornerRadius.invoke(container);
-                        if (rawDp instanceof Float dp && dp > 0f && container.getResources() != null) {
-                            entry.cornerRadiusPx = dp * container.getResources().getDisplayMetrics().density;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    refresh(container, config);
+                if (!(param.thisObject instanceof View container) || param.hasThrowable()) return;
+                try {
+                    Object dp = getCornerRadius.invoke(container);
+                    onHostBackgroundChanged.accept(container, dp instanceof Float f ? f : null);
+                } catch (Throwable failure) {
+                    ModuleLog.error("Mini-player update failed", failure);
                 }
             }
         }));
+        return unhooks;
+    }
+
+    /** Re-applies glass after the host repainted a container that is, or sits in, the mini bar. */
+    public synchronized void onHostBackgroundChanged(View container, Float cornerRadiusDp,
+            ConfigSnapshot config) {
+        if (container == null || config == null || !config.isSurfaceEnabled(SURFACE_NAME)) return;
+        BoundMini entry = boundMiniBars.get(container);
+        if (entry == null) {
+            if (!isMiniPlayerContainer(container)) return;
+            bindMiniPlayer(container, config);
+            entry = boundMiniBars.get(container);
+        }
+        if (entry == null) return;
+        if (cornerRadiusDp != null && cornerRadiusDp > 0f) {
+            entry.cornerRadiusPx = cornerRadiusDp * container.getResources().getDisplayMetrics().density;
+        }
+        refresh(container, config);
+    }
+
+    private static boolean isMiniPlayerContainer(View view) {
+        for (Object node = view; node instanceof View v; node = v.getParent()) {
+            String name = ViewTreeAdapter.resourceEntryName(v);
+            if (name != null && ViewTreeAdapter.MINI_PLAYER_IDS.contains(name)) return true;
+        }
+        return false;
     }
 
     public synchronized void restoreAll() {
-        for (XC_MethodHook.Unhook u : unhooks) {
-            try {
-                u.unhook();
-            } catch (Throwable ignored) {
-            }
-        }
-        unhooks.clear();
-
         List<Map.Entry<View, BoundMini>> snapshot = new ArrayList<>(boundMiniBars.entrySet());
         boundMiniBars.clear();
         for (Map.Entry<View, BoundMini> e : snapshot) {

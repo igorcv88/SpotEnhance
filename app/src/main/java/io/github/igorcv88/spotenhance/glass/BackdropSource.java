@@ -1,9 +1,11 @@
 package io.github.igorcv88.spotenhance.glass;
 
 import android.annotation.TargetApi;
+import android.graphics.Canvas;
 import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.RenderNode;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 
 import java.util.List;
@@ -22,7 +24,8 @@ public final class BackdropSource {
     private boolean recording;
     private long allocatedBytes;
 
-    public boolean recordRegion(Rect captureWindowRect, List<View> backdropViews, long estimatedBytes) {
+    public boolean recordRegion(
+            Rect captureWindowRect, List<ViewTreeAdapter.Layer> layers, long estimatedBytes) {
         if (recording || captureWindowRect == null || captureWindowRect.isEmpty()) {
             return false;
         }
@@ -37,18 +40,7 @@ public final class BackdropSource {
             RecordingCanvas canvas = node.beginRecording(w, h);
             try {
                 canvas.clipRect(0, 0, w, h);
-                if (backdropViews != null) {
-                    for (int i = 0, n = backdropViews.size(); i < n; i++) {
-                        View v = backdropViews.get(i);
-                        if (v == null || v.getVisibility() != View.VISIBLE) continue;
-                        Rect vr = ViewTreeAdapter.computeWindowRect(v);
-                        if (vr.isEmpty() || !Rect.intersects(vr, captureWindowRect)) continue;
-                        int save = canvas.save();
-                        canvas.translate(vr.left - captureWindowRect.left, vr.top - captureWindowRect.top);
-                        v.draw(canvas);
-                        canvas.restoreToCount(save);
-                    }
-                }
+                paintRegion(canvas, captureWindowRect, layers);
             } finally {
                 node.endRecording();
             }
@@ -59,6 +51,35 @@ public final class BackdropSource {
             return false;
         } finally {
             recording = false;
+        }
+    }
+
+    /** Paints {@code layers} into {@code canvas}, whose origin is the capture rect's top-left. */
+    public static void paintRegion(
+            Canvas canvas, Rect captureWindowRect, List<ViewTreeAdapter.Layer> layers) {
+        if (layers == null) return;
+        for (int i = 0, n = layers.size(); i < n; i++) {
+            View v = layers.get(i).view();
+            if (v == null || v.getVisibility() != View.VISIBLE) continue;
+            Rect vr = ViewTreeAdapter.computeWindowRect(v);
+            if (vr.isEmpty() || !Rect.intersects(vr, captureWindowRect)) continue;
+            int save = canvas.save();
+            canvas.translate(vr.left - captureWindowRect.left, vr.top - captureWindowRect.top);
+            canvas.clipRect(0, 0, vr.width(), vr.height());
+            if (layers.get(i).backgroundOnly()) {
+                Drawable background = v.getBackground();
+                if (background != null) {
+                    if (background.getBounds().isEmpty()) {
+                        background.setBounds(0, 0, v.getWidth(), v.getHeight());
+                    }
+                    background.draw(canvas);
+                }
+            } else {
+                // View.draw leaves the view's own scroll to its parent.
+                canvas.translate(-v.getScrollX(), -v.getScrollY());
+                v.draw(canvas);
+            }
+            canvas.restoreToCount(save);
         }
     }
 

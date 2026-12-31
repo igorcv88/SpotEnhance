@@ -11,6 +11,7 @@ import android.view.View;
 import java.lang.ref.WeakReference;
 
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 
 /**
@@ -36,6 +37,8 @@ public final class GlassSurface extends Drawable {
     private boolean darkTheme = true;
     private boolean localDirty = true;
     private int surfaceAlpha = 255;
+    private boolean configured;
+    private boolean failed;
 
     public GlassSurface(String surfaceName, BackdropCoordinator coordinator, GlassRenderer renderer) {
         this.surfaceName = surfaceName == null ? "surface" : surfaceName;
@@ -59,11 +62,19 @@ public final class GlassSurface extends Drawable {
     }
 
     public void updateConfig(ConfigSnapshot snapshot, float density, float cornerRadiusPx, boolean darkTheme) {
+        float nextDensity = Math.max(1f, density);
+        float nextRadius = Math.max(0f, cornerRadiusPx);
+        if (configured && (snapshot == null || snapshot.equals(this.config))
+                && nextDensity == this.density && nextRadius == this.cornerRadiusPx
+                && darkTheme == this.darkTheme) {
+            return;
+        }
+        configured = true;
         if (snapshot != null) {
             this.config = snapshot;
         }
-        this.density = Math.max(1f, density);
-        this.cornerRadiusPx = Math.max(0f, cornerRadiusPx);
+        this.density = nextDensity;
+        this.cornerRadiusPx = nextRadius;
         this.cornerRadii[0] = this.cornerRadiusPx;
         this.cornerRadii[1] = this.cornerRadiusPx;
         this.cornerRadii[2] = this.cornerRadiusPx;
@@ -90,7 +101,18 @@ public final class GlassSurface extends Drawable {
         if (surfaceAlpha <= 0) return;
         Rect bounds = getBounds();
         if (bounds.isEmpty()) return;
+        try {
+            compose(canvas, bounds);
+        } catch (Throwable failure) {
+            // Never let an optical failure reach the host's draw traversal.
+            if (!failed) {
+                failed = true;
+                ModuleLog.error("Lens draw failed for " + surfaceName + "; using flat wash", failure);
+            }
+        }
+    }
 
+    private void compose(Canvas canvas, Rect bounds) {
         GlassMaterial material = GlassMaterial.fromConfig(
                 config, bounds.width(), bounds.height(), cornerRadiusPx, density, darkTheme);
 
@@ -101,7 +123,10 @@ public final class GlassSurface extends Drawable {
 
         Rect windowRect = host != null ? ViewTreeAdapter.computeWindowRect(host) : new Rect(bounds);
         SceneFrame frame = null;
-        if (canvas.isHardwareAccelerated() && coordinator != null && !windowRect.isEmpty()) {
+        if (!failed && canvas.isHardwareAccelerated() && coordinator != null && host != null
+                && !windowRect.isEmpty()
+                && coordinator.tryReserveLens(host,
+                        GlassRenderer.lensBytes(material, bounds.width(), bounds.height()))) {
             int marginPx = Math.round(GlassMaterial.MARGIN_DP * density);
             boolean dirty = localDirty;
             localDirty = false;

@@ -63,6 +63,12 @@ public final class GlassRenderer {
         this.frameMetrics = frameMetrics;
     }
 
+    /** Offscreen bytes of the blur and optical layers of a {@code w}×{@code h} lens. */
+    public static long lensBytes(GlassMaterial material, int w, int h) {
+        int margin = material.lensMarginPx();
+        return 2L * BackdropCoordinator.estimateGpuBytes(w + margin * 2, h + margin * 2);
+    }
+
     public LensState createLensState() {
         return new LensState();
     }
@@ -115,7 +121,7 @@ public final class GlassRenderer {
             LensState state,
             int w,
             int h) {
-        int marginPx = Math.round(material.bandPx + material.shiftPx + 12f);
+        int marginPx = material.lensMarginPx();
         int bw = w + marginPx * 2;
         int bh = h + marginPx * 2;
 

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /** Tracks live Spotify Activities via standard lifecycle callbacks without periodic timers. */
 public final class PageLifecycle implements Application.ActivityLifecycleCallbacks {
@@ -43,7 +44,7 @@ public final class PageLifecycle implements Application.ActivityLifecycleCallbac
         synchronized (this) {
             resumed.add(activity);
         }
-        for (Listener l : listeners) l.onActivityResumed(activity);
+        deliver(l -> l.onActivityResumed(activity));
     }
 
     @Override
@@ -51,12 +52,12 @@ public final class PageLifecycle implements Application.ActivityLifecycleCallbac
         synchronized (this) {
             resumed.remove(activity);
         }
-        for (Listener l : listeners) l.onActivityPaused(activity);
+        deliver(l -> l.onActivityPaused(activity));
     }
 
     @Override
     public void onActivityStopped(Activity activity) {
-        for (Listener l : listeners) l.onActivityStopped(activity);
+        deliver(l -> l.onActivityStopped(activity));
     }
 
     @Override
@@ -64,7 +65,17 @@ public final class PageLifecycle implements Application.ActivityLifecycleCallbac
         synchronized (this) {
             resumed.remove(activity);
         }
-        for (Listener l : listeners) l.onActivityDestroyed(activity);
+        deliver(l -> l.onActivityDestroyed(activity));
+    }
+
+    private void deliver(Consumer<Listener> event) {
+        for (Listener listener : listeners) {
+            try {
+                event.accept(listener);
+            } catch (Throwable failure) {
+                ModuleLog.error("Lifecycle listener failed", failure);
+            }
+        }
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle savedInstanceState) {}

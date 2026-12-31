@@ -4,17 +4,18 @@ import android.annotation.TargetApi;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
 import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.glass.BackdropCoordinator;
 import io.github.igorcv88.spotenhance.glass.FrameScheduler;
@@ -51,7 +52,6 @@ public final class NavbarChromeController {
     private final FeatureHealth health;
     private final Map<View, BoundNav> boundNavBars = new WeakHashMap<>();
     private final Map<View, GradientDrawable> boundGradients = new WeakHashMap<>();
-    private final List<XC_MethodHook.Unhook> unhooks = new ArrayList<>();
 
     public NavbarChromeController(
             OriginalStateStore stateStore,
@@ -77,11 +77,6 @@ public final class NavbarChromeController {
             boundNavBars.put(navBar, entry);
             BoundNav captured = entry;
             entry.scheduler.attach(navBar, captured.surface::markBackdropDirty);
-            navBar.setOnApplyWindowInsetsListener((v, insets) -> {
-                boolean imeOpen = insets != null && insets.isVisible(android.view.WindowInsets.Type.ime());
-                onImeVisibilityChanged(v, imeOpen, config);
-                return v.onApplyWindowInsets(insets);
-            });
             health.recordAttach(SURFACE_NAME);
         }
 
@@ -91,8 +86,7 @@ public final class NavbarChromeController {
         entry.surface.updateConfig(config, density, 0f, true);
         if (!entry.imeSuspended) {
             coordinator.registerGlassHost(SURFACE_NAME, navBar);
-            navBar.setBackground(entry.surface);
-            navBar.setBackgroundTintList(null);
+            stateStore.decorate(navBar, entry.surface);
         }
     }
 
@@ -112,7 +106,7 @@ public final class NavbarChromeController {
                     new int[]{0x00000000, 0x38000000});
             boundGradients.put(gradientView, subtleScrim);
         }
-        gradientView.setBackground(subtleScrim);
+        stateStore.decorate(gradientView, subtleScrim);
     }
 
     public synchronized void onImeVisibilityChanged(View navBar, boolean imeVisible, ConfigSnapshot config) {
@@ -129,8 +123,7 @@ public final class NavbarChromeController {
         } else if (config != null && config.isSurfaceEnabled(SURFACE_NAME)) {
             entry.scheduler.onHostResumed();
             coordinator.registerGlassHost(SURFACE_NAME, navBar);
-            navBar.setBackground(entry.surface);
-            navBar.setBackgroundTintList(null);
+            stateStore.decorate(navBar, entry.surface);
             entry.surface.markBackdropDirty();
         }
     }
@@ -158,54 +151,38 @@ public final class NavbarChromeController {
         }
     }
 
-    public synchronized void installHooks(
+    /**
+     * Observes the host repainting its bottom gradient. The hook only reports the view; the caller
+     * routes it to the controller of the window that owns it.
+     */
+    public static List<XC_MethodHook.Unhook> installHooks(
             ClassLoader classLoader,
             ReflectionProfile profile,
-            ConfigSnapshot config) throws ReflectiveOperationException {
-        Constructor<?> gradientCtor = (Constructor<?>) profile.resolveMethod("navigation.gradient", classLoader);
+            Consumer<View> onHostGradientChanged) throws ReflectiveOperationException {
         Method setBottomColor = (Method) profile.resolveMethod("navigation.bottomColor", classLoader);
-        Method getTopColor = (Method) profile.resolveMethod("navigation.getTopColor", classLoader);
-
-        unhooks.add(XposedBridge.hookMethod(gradientCtor, new XC_MethodHook() {
-            @Override
-            protected void afterHookedMethod(MethodHookParam param) {
-                if (param.thisObject instanceof View gv) {
-                    bindGradientScrim(gv, config);
-                }
-            }
-        }));
-
+        List<XC_MethodHook.Unhook> unhooks = new ArrayList<>(1);
         unhooks.add(XposedBridge.hookMethod(setBottomColor, new XC_MethodHook() {
             @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if (!(param.thisObject instanceof View gv)) return;
-                Integer bottom = (Integer) param.args[0];
-                Integer top = null;
-                try {
-                    top = (Integer) getTopColor.invoke(gv);
-                } catch (Throwable ignored) {
-                }
-                stateStore.recordGradientColors(gv, top, bottom);
-            }
-
-            @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                if (param.thisObject instanceof View gv && config.isSurfaceEnabled(SURFACE_NAME)) {
-                    bindGradientScrim(gv, config);
+                if (!(param.thisObject instanceof View gradient) || param.hasThrowable()) return;
+                try {
+                    onHostGradientChanged.accept(gradient);
+                } catch (Throwable failure) {
+                    ModuleLog.error("Gradient update failed", failure);
                 }
             }
         }));
+        return unhooks;
+    }
+
+    /** Applies the window's IME state to every bound navigation bar. */
+    public synchronized void onImeStateChanged(boolean imeVisible, ConfigSnapshot config) {
+        for (View navBar : new ArrayList<>(boundNavBars.keySet())) {
+            onImeVisibilityChanged(navBar, imeVisible, config);
+        }
     }
 
     public synchronized void restoreAll() {
-        for (XC_MethodHook.Unhook u : unhooks) {
-            try {
-                u.unhook();
-            } catch (Throwable ignored) {
-            }
-        }
-        unhooks.clear();
-
         List<Map.Entry<View, BoundNav>> navSnapshot = new ArrayList<>(boundNavBars.entrySet());
         boundNavBars.clear();
         for (Map.Entry<View, BoundNav> e : navSnapshot) {

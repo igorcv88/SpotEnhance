@@ -94,6 +94,14 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
   3. Each `GlassSurface` owns an isolated `LensShader` (`RuntimeShader`) + `blurNode` + `clipNode`, rebuilding chained `RenderEffect` **only** when `LensShader.updateUniforms(...)` reports a uniform/fingerprint change (zero shader compilation during scroll).
   4. Whenever `Canvas.isHardwareAccelerated()` is `false` (e.g., Robolectric tests or software fallback) or `MediaSurfacePolicy` detects `ACTIVE_VIDEO_SURFACE` (`SurfaceView`/`TextureView`), fall back cleanly without crashing or hallucinating hidden video pixels.
 
+### 3.6 PR B Consolidation Findings (review before PR D)
+- **`MainLayoutContentContainerView` is not the mini-player.** `res/layout/large_main.xml` and `horizontal_main.xml` use that class for `navigation_bar`, banner, agent and now-playing containers. Surfaces are identified by resource id only.
+- **Hooks only observe.** `mini.backgroundSet` and `navigation.bottomColor` report the view; `VisualHost` routes it to the controller of the Activity window that owns it. One view has one `GlassSurface` and one `OriginalStateStore`.
+- **Config delivery:** Android package visibility hides `ConfigTransport` from Spotify. The host reads LSPosed `XSharedPreferences` first (`xposedsharedprefs`), then the provider.
+- **AGSL on the JVM:** Robolectric's SDK 33/34 native Skia only knows `sample()` and reports `cannot swizzle value of type 'shader'` for `backdrop.eval`. SDK 35 compiles the shipped shader (`LensShaderCompileTest`). Pixel output still needs a device.
+- **Backdrop painting:** `View.draw` ignores the view's own scroll, and containers of a glass host must paint their background before their children (`BackdropSource.paintRegion`).
+- **Fail-closed at runtime:** lifecycle listeners, layout passes, hook bodies and lens draws catch their own failures.
+
 ### 3.5 PR X0 Static Findings (Preview for `pr-x0` Branch)
 - Bytecode & protobuf inspection of `9.1.94.1929` and `9.2.14.2576` confirms **why `spotify:local` files are non-mixable in official Mix**:
   1. `OpenedAudioFiles.toSpotifyLocalUri(LocalFile)` (`classes2.dex`) encodes local files strictly as `spotify:local:<artist>:<album>:<title>:<durationSec>` (no base62 catalog ID). Even `9.2.x`'s newer `STS` import flow (`spotify:internal:local_files_import` / `spotify.local_files_esperanto.proto.LocalFiles` in `Lp/c6a1;` / `Lp/ygj1;`, gated by `LocalFilesProperties` RemoteConfig) produces local items without backend audio analysis.

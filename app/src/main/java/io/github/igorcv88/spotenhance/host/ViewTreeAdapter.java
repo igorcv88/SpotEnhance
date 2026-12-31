@@ -11,10 +11,14 @@ import android.view.WindowInsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Resolves Spotify view-tree chrome targets, computes window-space geometry (including RTL,
@@ -23,19 +27,19 @@ import java.util.Set;
  */
 public final class ViewTreeAdapter {
 
-    public static final Set<String> NAVBAR_IDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+    public static final Set<String> NAVBAR_IDS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "navigation_bar",
             "navigation_bar_wrapper",
             "bottom_navigation_container",
             "tab_bar"
     )));
 
-    public static final Set<String> GRADIENT_IDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+    public static final Set<String> GRADIENT_IDS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "bottom_gradient",
             "navigation_gradient"
     )));
 
-    public static final Set<String> MINI_PLAYER_IDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+    public static final Set<String> MINI_PLAYER_IDS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "now_playing_bar_layout",
             "now_playing_mini_container",
             "now_playing_view_container",
@@ -112,14 +116,20 @@ public final class ViewTreeAdapter {
     }
 
     /**
-     * Collects visible background views intersecting {@code captureWindowRect} in painter's order,
-     * excluding any view in {@code activeGlassHosts} and all of its descendants.
+     * One backdrop paint step. {@code backgroundOnly} marks a container of an excluded host: only
+     * its own background is painted and its children are listed separately.
+     */
+    public record Layer(View view, boolean backgroundOnly) {}
+
+    /**
+     * Collects what lies behind the glass in painter's order, excluding any view in
+     * {@code activeGlassHosts} and all of its descendants.
      *
      * <p>When a {@link ViewGroup} contains no excluded host anywhere inside its subtree, the
      * {@link ViewGroup} itself is collected as a single unit so HWUI reuses its existing display
      * list instead of flattening inner leaves.</p>
      */
-    public static List<View> collectBackdropViews(
+    public static List<Layer> collectBackdropLayers(
             View root,
             Rect captureWindowRect,
             Set<View> activeGlassHosts) {
@@ -131,9 +141,21 @@ public final class ViewTreeAdapter {
             return Collections.emptyList();
         }
         Set<View> ancestorsOfExcluded = computeExcludedAncestors(excluded);
-        List<View> out = new ArrayList<>(8);
+        List<Layer> out = new ArrayList<>(8);
         collectRecursive(root, captureWindowRect, excluded, ancestorsOfExcluded, out);
         return out;
+    }
+
+    /** The views of {@link #collectBackdropLayers} that are painted with their whole subtree. */
+    public static List<View> collectBackdropViews(
+            View root,
+            Rect captureWindowRect,
+            Set<View> activeGlassHosts) {
+        List<View> views = new ArrayList<>(8);
+        for (Layer layer : collectBackdropLayers(root, captureWindowRect, activeGlassHosts)) {
+            if (!layer.backgroundOnly()) views.add(layer.view());
+        }
+        return views;
     }
 
     private static void collectRecursive(
@@ -141,7 +163,7 @@ public final class ViewTreeAdapter {
             Rect captureRect,
             Set<View> excluded,
             Set<View> ancestorsOfExcluded,
-            List<View> out) {
+            List<Layer> out) {
         if (node == null || excluded.contains(node)) {
             return;
         }
@@ -153,13 +175,16 @@ public final class ViewTreeAdapter {
             return;
         }
         if (node instanceof ViewGroup vg && ancestorsOfExcluded.contains(node)) {
+            if (node.getBackground() != null) {
+                out.add(new Layer(node, true));
+            }
             int count = vg.getChildCount();
             for (int i = 0; i < count; i++) {
                 collectRecursive(vg.getChildAt(i), captureRect, excluded, ancestorsOfExcluded, out);
             }
             return;
         }
-        out.add(node);
+        out.add(new Layer(node, false));
     }
 
     private static Set<View> computeExcludedAncestors(Set<View> excluded) {
@@ -195,10 +220,41 @@ public final class ViewTreeAdapter {
         }
     }
 
+    private static final Map<Resources, Map<String, Integer>> ID_CACHE = new WeakHashMap<>();
+
+    /**
+     * Returns the first view carrying one of {@code entryNames}, in the set's iteration order when
+     * the names resolve to ids of the host package (no per-view string allocation), otherwise by a
+     * depth-first walk comparing entry names.
+     */
     public static View findFirstByEntryNames(View root, Set<String> entryNames) {
         if (root == null || entryNames == null || entryNames.isEmpty()) {
             return null;
         }
+        boolean resolved = false;
+        for (String name : entryNames) {
+            int id = identifier(root, name);
+            if (id == 0) continue;
+            resolved = true;
+            View found = root.findViewById(id);
+            if (found != null) return found;
+        }
+        return resolved ? null : walkByEntryNames(root, entryNames);
+    }
+
+    private static synchronized int identifier(View root, String name) {
+        Resources res = root.getResources();
+        if (res == null || root.getContext() == null) return 0;
+        Map<String, Integer> byName = ID_CACHE.computeIfAbsent(res, key -> new HashMap<>());
+        Integer id = byName.get(name);
+        if (id == null) {
+            id = res.getIdentifier(name, "id", root.getContext().getPackageName());
+            byName.put(name, id);
+        }
+        return id;
+    }
+
+    private static View walkByEntryNames(View root, Set<String> entryNames) {
         String name = resourceEntryName(root);
         if (name != null && entryNames.contains(name)) {
             return root;
@@ -206,7 +262,7 @@ public final class ViewTreeAdapter {
         if (root instanceof ViewGroup vg) {
             int count = vg.getChildCount();
             for (int i = 0; i < count; i++) {
-                View found = findFirstByEntryNames(vg.getChildAt(i), entryNames);
+                View found = walkByEntryNames(vg.getChildAt(i), entryNames);
                 if (found != null) return found;
             }
         }

@@ -24,12 +24,8 @@ public final class OriginalStateStore {
         ColorStateList backgroundTintList;
         final ViewOutlineProvider outlineProvider;
         final boolean clipToOutline;
-        final int paddingLeft;
-        final int paddingTop;
-        final int paddingRight;
-        final int paddingBottom;
-        final float alpha;
-        final float elevation;
+        Drawable decoration;
+        boolean outlineMutated;
         Long composeColor;
         Integer gradientTopColor;
         Integer gradientBottomColor;
@@ -39,22 +35,16 @@ public final class OriginalStateStore {
             this.backgroundTintList = v.getBackgroundTintList();
             this.outlineProvider = v.getOutlineProvider();
             this.clipToOutline = v.getClipToOutline();
-            this.paddingLeft = v.getPaddingLeft();
-            this.paddingTop = v.getPaddingTop();
-            this.paddingRight = v.getPaddingRight();
-            this.paddingBottom = v.getPaddingBottom();
-            this.alpha = v.getAlpha();
-            this.elevation = v.getElevation();
         }
 
+        /** Restores only properties decoration mutates; alpha, padding etc. stay host-owned. */
         void applyTo(View v) {
             v.setBackground(background);
             v.setBackgroundTintList(backgroundTintList);
-            v.setOutlineProvider(outlineProvider);
-            v.setClipToOutline(clipToOutline);
-            v.setPadding(paddingLeft, paddingTop, paddingRight, paddingBottom);
-            v.setAlpha(alpha);
-            v.setElevation(elevation);
+            if (outlineMutated) {
+                v.setOutlineProvider(outlineProvider);
+                v.setClipToOutline(clipToOutline);
+            }
         }
     }
 
@@ -65,6 +55,37 @@ public final class OriginalStateStore {
             return;
         }
         states.put(view, new SavedState(view));
+    }
+
+    /**
+     * Sets {@code decoration} as background, first recording any background or tint the host
+     * assigned since the previous decoration so that restore returns the latest host state.
+     */
+    public synchronized void decorate(View view, Drawable decoration) {
+        if (view == null) return;
+        captureIfAbsent(view);
+        SavedState state = states.get(view);
+        Drawable current = view.getBackground();
+        if (current != decoration && current != state.decoration) {
+            state.background = current;
+        }
+        if (view.getBackgroundTintList() != null) {
+            state.backgroundTintList = view.getBackgroundTintList();
+        }
+        state.decoration = decoration;
+        if (current != decoration) {
+            view.setBackground(decoration);
+        }
+        view.setBackgroundTintList(null);
+    }
+
+    /** Clips {@code view} to {@code provider}; the original outline is restored with the view. */
+    public synchronized void clipDecorated(View view, ViewOutlineProvider provider) {
+        if (view == null) return;
+        captureIfAbsent(view);
+        states.get(view).outlineMutated = true;
+        view.setOutlineProvider(provider);
+        view.setClipToOutline(true);
     }
 
     public synchronized boolean hasCaptured(View view) {
@@ -121,6 +142,11 @@ public final class OriginalStateStore {
         if (view == null) return false;
         SavedState state = states.get(view);
         if (state == null) return false;
+        // A background the host assigned over the decoration is already the native one.
+        if (state.decoration != null && view.getBackground() != state.decoration) {
+            state.background = view.getBackground();
+            return true;
+        }
         view.setBackground(state.background);
         view.setBackgroundTintList(state.backgroundTintList);
         return true;
@@ -130,6 +156,7 @@ public final class OriginalStateStore {
         if (view == null) return false;
         SavedState state = states.remove(view);
         if (state == null) return false;
+        adoptHostBackground(view, state);
         state.applyTo(view);
         return true;
     }
@@ -142,10 +169,18 @@ public final class OriginalStateStore {
             View v = entry.getKey();
             SavedState s = entry.getValue();
             if (v != null && s != null) {
+                adoptHostBackground(v, s);
                 s.applyTo(v);
                 count++;
             }
         }
         return count;
+    }
+
+    private static void adoptHostBackground(View view, SavedState state) {
+        Drawable current = view.getBackground();
+        if (state.decoration != null && current != state.decoration && current != null) {
+            state.background = current;
+        }
     }
 }

@@ -57,6 +57,14 @@ public final class GlassMaterial {
         this.ior = Math.max(1.05f, ior);
     }
 
+    /**
+     * Padding around a lens layer. Displacement samples only inward, so only the pre-blur kernel
+     * needs surrounding pixels.
+     */
+    public int lensMarginPx() {
+        return (int) Math.ceil(blurPx) + 4;
+    }
+
     public static GlassMaterial fromConfig(
             ConfigSnapshot cfg,
             float widthPx,
