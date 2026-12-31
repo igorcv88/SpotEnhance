@@ -5,16 +5,29 @@ import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 
 public final class ArtworkPalette {
     private ArtworkPalette() {}
 
-    public static VisualTrackState read(Drawable image) {
+    /** The layer a crossfading {@link LayerDrawable} is fading in; other drawables unchanged. */
+    public static Drawable visibleLayer(Drawable image) {
+        while (image instanceof LayerDrawable layers && layers.getNumberOfLayers() > 0) {
+            image = layers.getDrawable(layers.getNumberOfLayers() - 1);
+        }
+        return image;
+    }
+
+    public static VisualTrackState read(Drawable source) {
+        Drawable image = visibleLayer(source);
         if (image instanceof ColorDrawable color) {
             return state(image, color.getColor(), color.getColor());
         }
-        if (!(image instanceof BitmapDrawable drawable)) return null;
-        Bitmap bitmap = drawable.getBitmap();
+        return image instanceof BitmapDrawable drawable ? readBitmap(drawable.getBitmap()) : null;
+    }
+
+    /** Samples a CPU-readable bitmap; {@code HARDWARE} bitmaps must be copied first. */
+    public static VisualTrackState readBitmap(Bitmap bitmap) {
         if (bitmap == null || bitmap.isRecycled() || bitmap.getConfig() == Bitmap.Config.HARDWARE) {
             return null;
         }

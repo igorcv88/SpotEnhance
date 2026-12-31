@@ -98,7 +98,7 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
                     transition.apply(background == null ? null : observer.read(image(container)),
                             video, ValueAnimator.areAnimatorsEnabled(), config.transitionDurationMs);
                 }
-            } catch (RuntimeException failure) {
+            } catch (Throwable failure) {
                 android.util.Log.w("SpotEnhance", "Now Playing fallback " + failure.getClass().getSimpleName());
                 close();
             }
