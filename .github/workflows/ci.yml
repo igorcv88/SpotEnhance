@@ -1,46 +1,127 @@
-name: CI - unit tests, lint and APK checks
+name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: spotenhance-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  pull-requests: read
 
 jobs:
   android:
     name: Java 17 / Android checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Ensure Android SDK 36
-        shell: bash
         run: |
           set -euo pipefail
-          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [[ ! -d "$ANDROID_HOME/platforms/android-36" || ! -d "$ANDROID_HOME/build-tools/35.0.0" ]]; then
-            yes | "$SDK" --licenses >/dev/null || true
-            "$SDK" 'platforms;android-36' 'build-tools;35.0.0'
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
           fi
-      - name: Run unit tests, lint and debug build
-        shell: bash
+      - name: Determine distribution
+        id: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          chmod +x ./gradlew
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          kind=checks
+          version="0.1.${GITHUB_RUN_NUMBER}"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq '.[] | select(.base.ref == "main" and .merged_at != null) | .merge_commit_sha')
+            if grep -Fxq "$GITHUB_SHA" <<< "$merged"; then kind=release; fi
+          elif [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            kind=preview
+            version="$version-preview"
+          fi
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "apk=SpotEnhance-$version-${GITHUB_SHA:0:10}.apk" >> "$GITHUB_OUTPUT"
+          echo "APK=SpotEnhance-$version-${GITHUB_SHA:0:10}.apk" >> "$GITHUB_ENV"
+      - name: Test, lint and build
+        env:
+          VERSION: ${{ steps.dist.outputs.version }}
+        run: |
+          set -euo pipefail
           ./gradlew --build-cache --parallel --max-workers=3 \
-            :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+            :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease \
+            -PreleaseVersionCode="$GITHUB_RUN_NUMBER" -PreleaseVersionName="$VERSION"
           test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Align, sign and verify release APK
+        if: steps.dist.outputs.kind != 'checks'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$key"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$APK"
+          "$tools/zipalign" -c -P 16 4 "$APK"
+          badging=$("$tools/aapt2" dump badging "$APK")
+          grep -F "package: name='io.github.igorcv88.spotenhance' versionCode='$GITHUB_RUN_NUMBER'" <<< "$badging"
+          sha256sum "$APK" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload signed APK for one day
+        if: steps.dist.outputs.kind != 'checks'
+        id: preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.APK }}
+          archive: false
+          overwrite: true
+          retention-days: 1
+          if-no-files-found: error
+      - name: Link direct APK
+        if: steps.dist.outputs.kind == 'preview'
+        run: echo '[Download signed APK (24 h)](${{ steps.preview.outputs.artifact-url }})' >> "$GITHUB_STEP_SUMMARY"
+    outputs:
+      apk: ${{ steps.dist.outputs.apk }}
+      kind: ${{ steps.dist.outputs.kind }}
+      version: ${{ steps.dist.outputs.version }}
+
+  release:
+    needs: android
+    if: needs.android.outputs.kind == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.android.outputs.apk }}
+          digest-mismatch: error
+      - name: Publish signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          set -euo pipefail
+          apk="SpotEnhance-$VERSION-${GITHUB_SHA:0:10}.apk"
+          test -s "$apk"
+          gh release create "v$VERSION" "$apk" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "SpotEnhance $VERSION" --generate-notes
