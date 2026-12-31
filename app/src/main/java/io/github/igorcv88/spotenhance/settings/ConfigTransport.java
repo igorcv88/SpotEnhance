@@ -11,6 +11,9 @@ import android.os.Binder;
 import android.os.Process;
 
 import java.util.Arrays;
+import java.util.function.Supplier;
+
+import de.robv.android.xposed.XSharedPreferences;
 
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
 import io.github.igorcv88.spotenhance.bootstrap.XposedEntry;
@@ -21,6 +24,7 @@ import io.github.igorcv88.spotenhance.bootstrap.XposedEntry;
  */
 public final class ConfigTransport extends ContentProvider {
     public static final String AUTHORITY = "io.github.igorcv88.spotenhance.config";
+    private static final String MODULE_PACKAGE = "io.github.igorcv88.spotenhance";
     public static final Uri SNAPSHOT_URI = Uri.parse("content://" + AUTHORITY + "/v1/snapshot");
 
     @Override
@@ -70,6 +74,34 @@ public final class ConfigTransport extends ContentProvider {
         int col = cursor.getColumnIndex("json");
         String raw = col >= 0 ? cursor.getString(col) : null;
         return ConfigSnapshot.fromJson(raw);
+    }
+
+    /**
+     * Reads the config inside the host process. Android's package visibility normally hides this
+     * provider from Spotify, so LSPosed's shared preferences come first and the provider second.
+     */
+    public static ConfigSnapshot loadInHost(Context hostContext) {
+        return resolveHostConfig(readSharedSnapshot(), () -> queryFromHost(hostContext));
+    }
+
+    static ConfigSnapshot resolveHostConfig(String sharedJson, Supplier<ConfigSnapshot> provider) {
+        if (sharedJson != null && !sharedJson.trim().isEmpty()) {
+            return ConfigSnapshot.fromJson(sharedJson);
+        }
+        try {
+            return provider.get();
+        } catch (Throwable ignored) {
+            return ConfigSnapshot.bootstrapDefault();
+        }
+    }
+
+    private static String readSharedSnapshot() {
+        try {
+            return new XSharedPreferences(MODULE_PACKAGE, Preferences.PREFS_NAME)
+                    .getString(Preferences.KEY_JSON, null);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     public static ConfigSnapshot queryFromHost(Context hostContext) {

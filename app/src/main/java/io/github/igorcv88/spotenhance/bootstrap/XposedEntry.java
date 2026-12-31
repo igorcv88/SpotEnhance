@@ -81,7 +81,7 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
                         + identity.versionName + " (" + identity.versionCode + "); UI kept native.");
                 return;
             }
-            ConfigSnapshot config = ConfigTransport.queryFromHost(context);
+            ConfigSnapshot config = ConfigTransport.loadInHost(context);
             FrameMetrics.setDiagnosticsEnabled(config.diagnosticsEnabled);
             if (!config.enabled || !config.effectsEnabled) {
                 ModuleLog.info("Bootstrap attached (profile=" + identity.versionName

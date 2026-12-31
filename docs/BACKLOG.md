@@ -41,6 +41,8 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] `glass/SceneFrame`, `glass/BackdropSource`, `glass/BackdropCoordinator` (shared bottom-chrome recording, 0 idle recordings, 16 MiB GPU cap), `glass/FrameScheduler`.
 - [x] `glass/GlassRenderer` & `glass/GlassSurface`: per-lens `LensShader` + `blurNode` + `clipNode` + cached `RenderEffect` + safe non-HW canvas fallback.
 - [x] `features/chrome/NavbarChromeController` & `MiniPlayerChromeController` + `XposedEntry` registration via `HookRegistry`.
+- [x] Consolidation review: single per-window controller per view, id-only target matching, host background replay, fail-closed callbacks, lens layers counted in the 16 MiB budget, scroll-correct backdrop, AGSL compile test, `XSharedPreferences` config delivery.
+- [ ] Device check: shader pixels, restoration and hook behaviour on a real host.
 
 ### PR C — Expanded Now Playing + Track Transitions
 - [x] `motion/TransitionEpoch` & `motion/VisualTrackState` (immutable, generation-deduped, zero retained Spotify objects).

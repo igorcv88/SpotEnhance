@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Host resource entry names, declared only so debug unit tests can tag stand-in views. -->
+    <item name="now_playing_bar_layout" type="id" />
+    <item name="navigation_bar" type="id" />
+</resources>

@@ -6,12 +6,17 @@ import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+
+import de.robv.android.xposed.XC_MethodHook;
 
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
 import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
 import io.github.igorcv88.spotenhance.bootstrap.HookRegistry;
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.features.chrome.MiniPlayerChromeController;
@@ -48,8 +53,11 @@ public final class VisualHost implements PageLifecycle.Listener {
             this.navbar = new NavbarChromeController(stateStore, coordinator, renderer, health);
             this.miniPlayer = new MiniPlayerChromeController(stateStore, coordinator, renderer, health);
             this.layoutWatcher = () -> {
-                navbar.scanAndBindHierarchy(decorView, config);
-                miniPlayer.scanAndBindHierarchy(decorView, config);
+                try {
+                    bind(config);
+                } catch (Throwable failure) {
+                    ModuleLog.error("Chrome layout pass failed", failure);
+                }
             };
             ViewTreeObserver vto = decorView.getViewTreeObserver();
             if (vto != null && vto.isAlive()) {
@@ -60,6 +68,7 @@ public final class VisualHost implements PageLifecycle.Listener {
         void bind(ConfigSnapshot config) {
             navbar.scanAndBindHierarchy(decorView, config);
             miniPlayer.scanAndBindHierarchy(decorView, config);
+            navbar.onImeStateChanged(ViewTreeAdapter.extractImeBottomInset(decorView) > 0, config);
         }
 
         void destroy() {
@@ -79,10 +88,6 @@ public final class VisualHost implements PageLifecycle.Listener {
     private final ConfigSnapshot config;
     private final Map<Activity, WindowSession> sessions = new WeakHashMap<>();
 
-    private final OriginalStateStore sharedHookStore = new OriginalStateStore();
-    private NavbarChromeController globalGradientHook;
-    private MiniPlayerChromeController globalMiniHook;
-
     public VisualHost(FeatureHealth health, FrameMetrics frameMetrics, ConfigSnapshot config) {
         this.health = health == null ? new FeatureHealth() : health;
         this.frameMetrics = frameMetrics;
@@ -93,28 +98,54 @@ public final class VisualHost implements PageLifecycle.Listener {
             ClassLoader classLoader,
             ReflectionProfile profile,
             HookRegistry registry) {
-        BackdropCoordinator placeholderCoordinator = new BackdropCoordinator(null, health, frameMetrics);
-        GlassRenderer sharedRenderer = new GlassRenderer(health, frameMetrics);
-
-        globalGradientHook = new NavbarChromeController(sharedHookStore, placeholderCoordinator, sharedRenderer, health);
+        List<XC_MethodHook.Unhook> gradientHooks = new ArrayList<>(1);
         registry.registerSurface(
                 NavbarChromeController.SURFACE_NAME,
                 "com.spotify.mainlayout.ui.view.gradient.MainLayoutGradientView",
                 false,
                 config,
                 profile,
-                () -> globalGradientHook.installHooks(classLoader, profile, config),
-                () -> globalGradientHook.restoreAll());
+                () -> gradientHooks.addAll(NavbarChromeController.installHooks(
+                        classLoader, profile, this::onHostGradientChanged)),
+                () -> gradientHooks.forEach(XC_MethodHook.Unhook::unhook));
 
-        globalMiniHook = new MiniPlayerChromeController(sharedHookStore, placeholderCoordinator, sharedRenderer, health);
+        List<XC_MethodHook.Unhook> miniHooks = new ArrayList<>(1);
         registry.registerSurface(
                 MiniPlayerChromeController.SURFACE_NAME,
                 "com.spotify.mainlayout.ui.view.containers.MainLayoutContentContainerView",
                 false,
                 config,
                 profile,
-                () -> globalMiniHook.installHooks(classLoader, profile, config),
-                () -> globalMiniHook.restoreAll());
+                () -> miniHooks.addAll(MiniPlayerChromeController.installHooks(
+                        classLoader, profile, this::onHostMiniBackgroundChanged)),
+                () -> miniHooks.forEach(XC_MethodHook.Unhook::unhook));
+    }
+
+    public void onHostMiniBackgroundChanged(View container) {
+        onHostMiniBackgroundChanged(container, null);
+    }
+
+    private synchronized void onHostMiniBackgroundChanged(View container, Float cornerRadiusDp) {
+        WindowSession session = sessionOf(container);
+        if (session != null) {
+            session.miniPlayer.onHostBackgroundChanged(container, cornerRadiusDp, config);
+        }
+    }
+
+    private synchronized void onHostGradientChanged(View gradient) {
+        WindowSession session = sessionOf(gradient);
+        if (session != null) {
+            session.navbar.bindGradientScrim(gradient, config);
+        }
+    }
+
+    private WindowSession sessionOf(View view) {
+        if (view == null) return null;
+        View root = view.getRootView();
+        for (WindowSession session : sessions.values()) {
+            if (session.decorView == root) return session;
+        }
+        return null;
     }
 
     @Override

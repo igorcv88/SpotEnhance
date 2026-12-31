@@ -1,5 +1,6 @@
 package io.github.igorcv88.spotenhance.settings;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -12,8 +13,19 @@ public final class Preferences {
 
     private Preferences() {}
 
+    /**
+     * LSPosed permits world-readable preferences for enabled modules declaring
+     * {@code xposedsharedprefs}, which is how the host reads them. Without LSPosed the framework
+     * throws and the file stays private. The stored snapshot holds only visual settings.
+     */
+    @SuppressLint("WorldReadableFiles")
+    @SuppressWarnings("deprecation")
     public static SharedPreferences open(Context context) {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        try {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
+        } catch (SecurityException moduleNotActive) {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        }
     }
 
     public static ConfigSnapshot load(Context context) {
