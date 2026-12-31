@@ -5,6 +5,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.AbsListView;
 
 import java.util.ArrayList;
@@ -159,7 +160,7 @@ public final class SurfaceDecorator {
             out.put(view, spec);
             return;
         }
-        if (!(view instanceof ViewGroup group) || holdsRecycledItems(view)) return;
+        if (!(view instanceof ViewGroup group) || holdsRecycledContent(view)) return;
         for (int i = 0; i < group.getChildCount(); i++) {
             collect(group.getChildAt(i), byId, out);
         }
@@ -168,6 +169,13 @@ public final class SurfaceDecorator {
     private boolean accepts(View view, DecorationSpec spec) {
         if (spec.requiresNativeBackground() && !bindings.containsKey(view)
                 && isInvisible(view.getBackground())) {
+            return false;
+        }
+        float density = view.getResources().getDisplayMetrics().density;
+        if (spec.maxHeightDp() > 0f && view.getHeight() > spec.maxHeightDp() * density) {
+            return false;
+        }
+        if (spec.onlyWhenCollapsed() && !isCollapsed(view)) {
             return false;
         }
         return MediaSurfacePolicy.classifySubtree(view, null)
@@ -179,12 +187,31 @@ public final class SurfaceDecorator {
                 || background instanceof ColorDrawable color && (color.getColor() >>> 24) == 0;
     }
 
-    /** ViewPager2 pages are recycler items too, but they are whole screens, not cards. */
-    private static boolean holdsRecycledItems(View view) {
+    /**
+     * Lists and Compose hosts reuse the views inside them. ViewPager2 pages are recycler items
+     * too, but they are whole screens, not cards.
+     */
+    private static boolean holdsRecycledContent(View view) {
         if (view instanceof AbsListView) return true;
         if (view.getClass().getName().startsWith("androidx.viewpager2.")) return false;
+        return isA(view, "androidx.recyclerview.widget.RecyclerView")
+                || isA(view, "androidx.compose.ui.platform.ComposeView")
+                || isA(view, "androidx.compose.ui.platform.AbstractComposeView");
+    }
+
+    /** True unless an enclosing app bar still shows more than the bar itself. */
+    private static boolean isCollapsed(View view) {
+        for (ViewParent p = view.getParent(); p instanceof View ancestor; p = p.getParent()) {
+            if (isA(ancestor, "com.google.android.material.appbar.AppBarLayout")) {
+                return ancestor.getBottom() <= view.getHeight() * 1.25f;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isA(View view, String className) {
         for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
-            if ("androidx.recyclerview.widget.RecyclerView".equals(type.getName())) return true;
+            if (className.equals(type.getName())) return true;
         }
         return false;
     }

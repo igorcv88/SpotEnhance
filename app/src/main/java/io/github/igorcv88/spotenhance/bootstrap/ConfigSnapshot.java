@@ -56,6 +56,7 @@ public final class ConfigSnapshot {
     public final boolean miniPlayerGlass;
     public final boolean nowPlayingGlass;
     public final boolean nowPlayingImmersion;
+    public final boolean headerGlass;
     public final boolean diagnosticsEnabled;
     public final Style style;
     public final LensProfile lensProfile;
@@ -74,6 +75,7 @@ public final class ConfigSnapshot {
         this.miniPlayerGlass = b.miniPlayerGlass;
         this.nowPlayingGlass = b.nowPlayingGlass;
         this.nowPlayingImmersion = b.nowPlayingImmersion;
+        this.headerGlass = b.headerGlass;
         this.diagnosticsEnabled = b.diagnosticsEnabled;
         this.style = b.style == null ? Style.LIQUID : b.style;
         this.lensProfile = b.lensProfile == null ? LensProfile.SMOOTH_SLAB : b.lensProfile;
@@ -96,6 +98,7 @@ public final class ConfigSnapshot {
             case "miniplayer" -> miniPlayerGlass;
             case "nowplaying" -> nowPlayingGlass;
             case "immersion" -> nowPlayingImmersion;
+            case "header" -> headerGlass;
             default -> false;
         };
     }
@@ -119,6 +122,7 @@ public final class ConfigSnapshot {
             o.put("miniPlayerGlass", miniPlayerGlass);
             o.put("nowPlayingGlass", nowPlayingGlass);
             o.put("nowPlayingImmersion", nowPlayingImmersion);
+            o.put("headerGlass", headerGlass);
             o.put("diagnosticsEnabled", diagnosticsEnabled);
             o.put("style", style.id);
             o.put("lensProfile", lensProfile.id);
@@ -147,6 +151,7 @@ public final class ConfigSnapshot {
                     .miniPlayerGlass(o.optBoolean("miniPlayerGlass", def.miniPlayerGlass))
                     .nowPlayingGlass(o.optBoolean("nowPlayingGlass", def.nowPlayingGlass))
                     .nowPlayingImmersion(o.optBoolean("nowPlayingImmersion", def.nowPlayingImmersion))
+                    .headerGlass(o.optBoolean("headerGlass", def.headerGlass))
                     .diagnosticsEnabled(o.optBoolean("diagnosticsEnabled", def.diagnosticsEnabled))
                     .style(Style.parse(o.optString("style", def.style.id), def.style))
                     .lensProfile(LensProfile.parse(o.optString("lensProfile", def.lensProfile.id), def.lensProfile))
@@ -177,6 +182,7 @@ public final class ConfigSnapshot {
                 && miniPlayerGlass == that.miniPlayerGlass
                 && nowPlayingGlass == that.nowPlayingGlass
                 && nowPlayingImmersion == that.nowPlayingImmersion
+                && headerGlass == that.headerGlass
                 && diagnosticsEnabled == that.diagnosticsEnabled
                 && blur == that.blur
                 && refraction == that.refraction
@@ -191,7 +197,7 @@ public final class ConfigSnapshot {
     @Override
     public int hashCode() {
         return Objects.hash(generation, enabled, effectsEnabled, navbarGlass, miniPlayerGlass,
-                nowPlayingGlass, nowPlayingImmersion, diagnosticsEnabled, style, lensProfile,
+                nowPlayingGlass, nowPlayingImmersion, headerGlass, diagnosticsEnabled, style, lensProfile,
                 blur, refraction, dispersion, tint, edgeHighlight, transitionDurationMs);
     }
 
@@ -203,6 +209,7 @@ public final class ConfigSnapshot {
         private boolean miniPlayerGlass = true;
         private boolean nowPlayingGlass = true;
         private boolean nowPlayingImmersion = true;
+        private boolean headerGlass = true;
         private boolean diagnosticsEnabled = false;
         private Style style = Style.LIQUID;
         private LensProfile lensProfile = LensProfile.SMOOTH_SLAB;
@@ -223,6 +230,7 @@ public final class ConfigSnapshot {
             this.miniPlayerGlass = s.miniPlayerGlass;
             this.nowPlayingGlass = s.nowPlayingGlass;
             this.nowPlayingImmersion = s.nowPlayingImmersion;
+            this.headerGlass = s.headerGlass;
             this.diagnosticsEnabled = s.diagnosticsEnabled;
             this.style = s.style;
             this.lensProfile = s.lensProfile;
@@ -241,6 +249,7 @@ public final class ConfigSnapshot {
         public Builder miniPlayerGlass(boolean v) { this.miniPlayerGlass = v; return this; }
         public Builder nowPlayingGlass(boolean v) { this.nowPlayingGlass = v; return this; }
         public Builder nowPlayingImmersion(boolean v) { this.nowPlayingImmersion = v; return this; }
+        public Builder headerGlass(boolean v) { this.headerGlass = v; return this; }
         public Builder diagnosticsEnabled(boolean v) { this.diagnosticsEnabled = v; return this; }
         public Builder style(Style v) { this.style = v; return this; }
         public Builder lensProfile(LensProfile v) { this.lensProfile = v; return this; }

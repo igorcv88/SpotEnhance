@@ -21,8 +21,10 @@ import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.features.chrome.MiniPlayerChromeController;
 import io.github.igorcv88.spotenhance.features.chrome.NavbarChromeController;
+import io.github.igorcv88.spotenhance.features.headers.HeaderChrome;
 import io.github.igorcv88.spotenhance.glass.BackdropCoordinator;
 import io.github.igorcv88.spotenhance.glass.GlassRenderer;
+import io.github.igorcv88.spotenhance.glass.WindowGlassState;
 import io.github.igorcv88.spotenhance.telemetry.FrameMetrics;
 
 /**
@@ -39,6 +41,8 @@ public final class VisualHost implements PageLifecycle.Listener {
         final GlassRenderer renderer;
         final NavbarChromeController navbar;
         final MiniPlayerChromeController miniPlayer;
+        final SurfaceDecorator decorator;
+        final ViewTreeObserver.OnScrollChangedListener scrollWatcher;
         final View decorView;
         final ViewTreeObserver.OnGlobalLayoutListener layoutWatcher;
 
@@ -48,7 +52,9 @@ public final class VisualHost implements PageLifecycle.Listener {
                 FrameMetrics frameMetrics,
                 ConfigSnapshot config) {
             this.decorView = decorView;
-            this.coordinator = new BackdropCoordinator(decorView, health, frameMetrics);
+            WindowGlassState glassState = new WindowGlassState();
+            this.coordinator = new BackdropCoordinator(decorView, health, frameMetrics, glassState);
+            this.decorator = new SurfaceDecorator(decorView, health, frameMetrics, glassState);
             this.renderer = new GlassRenderer(health, frameMetrics);
             this.navbar = new NavbarChromeController(stateStore, coordinator, renderer, health);
             this.miniPlayer = new MiniPlayerChromeController(stateStore, coordinator, renderer, health);
@@ -59,9 +65,18 @@ public final class VisualHost implements PageLifecycle.Listener {
                     ModuleLog.error("Chrome layout pass failed", failure);
                 }
             };
+            // Collapsing app bars move by offset, which scrolls without a layout pass.
+            this.scrollWatcher = () -> {
+                try {
+                    decorator.sync(HeaderChrome.SPECS, config);
+                } catch (Throwable failure) {
+                    ModuleLog.error("Header scroll pass failed", failure);
+                }
+            };
             ViewTreeObserver vto = decorView.getViewTreeObserver();
             if (vto != null && vto.isAlive()) {
                 vto.addOnGlobalLayoutListener(layoutWatcher);
+                vto.addOnScrollChangedListener(scrollWatcher);
             }
         }
 
@@ -69,13 +84,16 @@ public final class VisualHost implements PageLifecycle.Listener {
             navbar.scanAndBindHierarchy(decorView, config);
             miniPlayer.scanAndBindHierarchy(decorView, config);
             navbar.onImeStateChanged(ViewTreeAdapter.extractImeBottomInset(decorView) > 0, config);
+            decorator.sync(HeaderChrome.SPECS, config);
         }
 
         void destroy() {
             ViewTreeObserver vto = decorView.getViewTreeObserver();
             if (vto != null && vto.isAlive()) {
                 vto.removeOnGlobalLayoutListener(layoutWatcher);
+                vto.removeOnScrollChangedListener(scrollWatcher);
             }
+            decorator.release();
             navbar.restoreAll();
             miniPlayer.restoreAll();
             coordinator.release();

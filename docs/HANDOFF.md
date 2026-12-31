@@ -107,6 +107,12 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
 - `revised_template_page_layout`: `PeekScrollView` > `OverlayHidingGradientBackgroundView` (includes `revised_template_overlay`: `player_overlay_header`, `player_overlay_footer`, `playback_controls_container`, `revised_template_overlay_footer`) + `ScrollCardsContainer`; `revised_template_sticky_header` is an `EncoreViewStub` over the scroll.
 - Ids come from the `9.1.94.1929` APK only.
 
+### 3.8 PR D: page headers
+- View-based headers in `9.1.94.1929`: `funkis_home` (`app_bar`), `browse_content_state` (`browse_app_bar` + Compose search bar), `header_layout` (`app_bar_layout` with `toolbar` pinned in a `CollapsingToolbarLayout`), `playlist_all_songs_page` (`toolbar_wrapper` over content).
+- `AppBarLayout` moves by offset without a layout pass, so the window session also syncs on scroll.
+- Material appbars sit beside their content, not over it: there the lens samples the window background and the visible change is rim and tint. Content passes behind only `toolbar_wrapper` and the collapsed toolbar.
+- Compose screens expose no resource-id views; decorating them would need composable hooks, which are out of scope.
+
 ### 3.5 PR X0 Static Findings (Preview for `pr-x0` Branch)
 - Bytecode & protobuf inspection of `9.1.94.1929` and `9.2.14.2576` confirms **why `spotify:local` files are non-mixable in official Mix**:
   1. `OpenedAudioFiles.toSpotifyLocalUri(LocalFile)` (`classes2.dex`) encodes local files strictly as `spotify:local:<artist>:<album>:<title>:<durationSec>` (no base62 catalog ID). Even `9.2.x`'s newer `STS` import flow (`spotify:internal:local_files_import` / `spotify.local_files_esperanto.proto.LocalFiles` in `Lp/c6a1;` / `Lp/ygj1;`, gated by `LocalFilesProperties` RemoteConfig) produces local items without backend audio analysis.

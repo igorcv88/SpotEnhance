@@ -19,6 +19,8 @@ O **SpotEnhance** é um módulo LSPosed **exclusivamente estético** para o clie
 | **Mini-Player Bar (PR B)** | `com.spotify.mainlayout.ui.view.containers.MainLayoutContentContainerView`, `id/now_playing_bar_layout`, `id/now_playing_mini_container`, `id/now_playing_view_container` | Substituição reversível do fundo sólido por superfície óptica refrativa com preservação integral de botões, carrossel, barra de progresso, acessibilidade e fallback quando `VideoSurfaceView` estiver visível. |
 | **Expanded Now Playing & Transições Visuais (PR C)** | `com.spotify.nowplaying.uiusecases.overlay.OverlayHidingGradientBackgroundView`, `com.spotify.nowplaying.scroll.view.PeekScrollView`, `com.spotify.betamax.player.VideoSurfaceView` (leitura de presença), `android.widget.ImageView#setImageDrawable` em `id/music_container` / `id/cover_art_container`, e `afterHookedMethod` **somente-leitura** em `AutoValue_PlayerState$Builder#build()` | Imersão por `WindowInsets`, decoração de vidro nos controles/header/footer, crossfade visual de `Drawable` já entregue pelo host (180–320 ms, respeitando animator scale) e extração local limitada de paleta sem reter modelos de player nem alterar vídeo/Canvas. |
 
+Cabeçalhos de página (PR D, superfície `header`) não registram hooks: são localizados por id de recurso na árvore de Views da `SpotifyMainActivity` e só têm o fundo substituído.
+
 ## 3. Domínios Terminantemente Proibidos (Hard-Blocked)
 
 `CosmeticHookAllowlist` bloqueia em código (com verificação por testes unitários) qualquer tentativa de registro sobre:

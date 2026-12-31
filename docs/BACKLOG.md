@@ -11,7 +11,7 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 | **PR A** | `pr-a` -> `main` | Foundation, fail-closed profiles (`9.1.94.1929` & `9.2.14.2576`), cosmetic allowlist, zero-`INTERNET` settings app, `OpticalLabActivity` + `LensShader`, sanitized diagnostics | **DONE** | `14/14` unit tests, `lintDebug` 0 errors, `assembleDebug` 0 permissions, offline DEX extractor verified on both APKs |
 | **PR B** | `pr-b` -> `pr-a` | Local GPU `RenderNode` backdrop (`BackdropCoordinator`, `BackdropSource`, 16 MiB cap, 0 idle recordings), `GlassRenderer`/`GlassSurface`, `OriginalStateStore`, `MediaSurfacePolicy`, `NavbarChromeController`, `MiniPlayerChromeController` | **Implemented locally** | TDD unit tests (host geometry/exclusion, shared backdrop idle=0, 5 tabs preserved incl. Create/Premium, IME suspend, video fallback, 100% restore) + lint + APK build |
 | **PR C** | `pr-c` -> `pr-b` | Expanded `NowPlayingActivity`, `WindowInsets` immersion (public APIs), read-only `VisualTrackState` + `TransitionEpoch` dedup, bounded `ArtworkPalette` (zero network), `VisualTransitionController` (`180–320 ms`, respects animators disabled, video/Canvas bypass) | **Implemented locally** | TDD unit tests (`A->B->C` fast skip cancel, `B->A` return, image error, animators off, video active bypass, immersion flag restore) + lint + APK build |
-| **PR D** | `pr-d` -> `pr-c` | Home, mixes, playlists, albums, and Search sticky appbars/chrome; RecyclerView/Compose recycling identity guards; selective depth budget (no per-card offscreen capture) | **BACKLOG (Future Wave)** | Fast scroll, tab switch, long lists, sticky headers, zero recycled-item state leak |
+| **PR D** | `pr-d` -> `pr-c` | Home, mixes, playlists, albums, and Search sticky appbars/chrome; RecyclerView/Compose recycling identity guards; selective depth budget (no per-card offscreen capture) | **Implemented; device check pending** | Fast scroll, tab switch, long lists, sticky headers, zero recycled-item state leak |
 | **PR E** | `pr-e` -> `pr-d` | Bottom sheets, context menus, decorative queue chrome, and native lyrics surface styling (existing Spotify lyrics only; zero external lyrics/unlocks) | **BACKLOG (Future Wave)** | Drag/dismiss, IME, hit-testing, TalkBack contrast, clean 100% restore |
 | **PR F** | `pr-f` -> `pr-e` | S25 Ultra physical Perfetto validation (`120 Hz` p95/p99 frame budget), negative-profile tests, regression matrix, explicit user sign-off before any release | **BACKLOG (Future Wave)** | 5x Perfetto runs on `SM-S938B` (`p95 overrun <= baseline + 0.5 ms`), zero playback/account regressions |
 | **PR X0** | `pr-x0` -> `main` | Read-only static/contract investigation of `spotify:local` & `9.2.x` `STS` local import vs official Mix (`playlistmixing`/`automix`), 5-case matrix, synthetic WAV fixtures, integration verdict (zero mutable hooks) | **Implemented locally** | Reproducible report (`docs/x0/X0_LOCAL_MIX_INVESTIGATION.md`) + deterministic synthetic audio fixture tests (`python -m unittest`) |
@@ -58,6 +58,12 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] Author `docs/x0/X0_LOCAL_MIX_INVESTIGATION.md` (problem statement, `9.1.94` vs `9.2.14` delta, 5-case matrix, DEX/proto/Esperanto contracts, gate decision).
 - [x] Author `docs/x0/HANDOFF_X.md` (X1–X3 roadmap & S25U 120 Hz isolation budget).
 - [x] Author `tools/x0/generate_synthetic_fixtures.py` & `tools/x0/test_synthetic_fixtures.py` (deterministic synthetic WAV beatgrid fixtures + unit tests).
+
+### PR D — Page headers
+- [x] `features/headers/HeaderChrome`: `browse_app_bar`, `app_bar`, `toolbar_wrapper`, collapsed `header_layout` `toolbar`, `search_field_root`, through `SurfaceDecorator` in the main window.
+- [x] Identity guards: no list or Compose-hosted views, restore on detach/hide/id change, 200 dp / 120 dp height caps, three lenses, shared 16 MiB budget, no per-card captures.
+- [x] Tests: recycling, view reuse, scroll collapse, tab switching, kill switch, garbage collection of released views.
+- [ ] Device check: which of these screens the installed build still draws with Views (Compose screens stay native), and how the bars look.
 
 ## Local validation
 

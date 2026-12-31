@@ -5,6 +5,10 @@
     <item name="navigation_bar" type="id" />
     <item name="app_bar_layout" type="id" />
     <item name="toolbar" type="id" />
+    <item name="browse_app_bar" type="id" />
+    <item name="app_bar" type="id" />
+    <item name="toolbar_wrapper" type="id" />
+    <item name="search_field_root" type="id" />
     <item name="revised_template_sticky_header" type="id" />
     <item name="revised_template_overlay_footer" type="id" />
     <item name="playback_controls_container" type="id" />

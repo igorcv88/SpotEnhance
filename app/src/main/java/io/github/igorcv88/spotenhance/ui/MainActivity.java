@@ -72,6 +72,8 @@ public final class MainActivity extends Activity {
                 checked -> update(current.toBuilder().nowPlayingGlass(checked).build())));
         container.addView(buildToggle("Now Playing WindowInsets immersion", current.nowPlayingImmersion,
                 checked -> update(current.toBuilder().nowPlayingImmersion(checked).build())));
+        container.addView(buildToggle("Page header glass", current.headerGlass,
+                checked -> update(current.toBuilder().headerGlass(checked).build())));
         container.addView(buildToggle("Local Perfetto / frame diagnostics", current.diagnosticsEnabled,
                 checked -> update(current.toBuilder().diagnosticsEnabled(checked).build())));
 

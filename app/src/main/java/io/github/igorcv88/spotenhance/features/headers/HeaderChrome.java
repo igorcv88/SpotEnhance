@@ -1,0 +1,31 @@
+package io.github.igorcv88.spotenhance.features.headers;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import io.github.igorcv88.spotenhance.host.DecorationSpec;
+
+/**
+ * Top chrome of Home, Search, playlist, album and artist pages, identified in the
+ * {@code 9.1.94.1929} resources: {@code funkis_home}, {@code browse_content_state},
+ * {@code header_layout} and {@code playlist_all_songs_page}. Screens the host draws with Compose
+ * expose no views to decorate and stay native.
+ */
+public final class HeaderChrome {
+    public static final String SURFACE = "header";
+
+    public static final List<DecorationSpec> SPECS = Collections.unmodifiableList(Arrays.asList(
+            bar(Arrays.asList("browse_app_bar", "app_bar"), true, 200f, false),
+            bar(Arrays.asList("toolbar_wrapper"), false, 120f, false),
+            bar(Arrays.asList("toolbar"), false, 120f, true),
+            bar(Arrays.asList("search_field_root"), true, 120f, false)));
+
+    private HeaderChrome() {}
+
+    private static DecorationSpec bar(List<String> names, boolean requiresBackground,
+            float maxHeightDp, boolean onlyWhenCollapsed) {
+        return new DecorationSpec(SURFACE, names, 0f, DecorationSpec.Region.TOP,
+                requiresBackground, maxHeightDp, onlyWhenCollapsed);
+    }
+}
