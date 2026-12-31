@@ -10,7 +10,7 @@ def gitRev = { String rev ->
         commandLine 'git', 'rev-parse', '--verify', '--quiet', rev
         ignoreExitValue = true
     }.standardOutput.asText.get().trim()
-    out.matches('[0-9a-f]{40}') ? out : null
+    out.matches('(?:[0-9a-f]{40}|[0-9a-f]{64})') ? out : null
 }
 def buildCommit = (providers.environmentVariable('GITHUB_EVENT_NAME').getOrElse('') == 'pull_request'
         ? gitRev('HEAD^2') : null) ?: gitRev('HEAD') ?: 'unknown'
