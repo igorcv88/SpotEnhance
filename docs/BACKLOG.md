@@ -12,7 +12,7 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 | **PR B** | `pr-b` -> `pr-a` | Local GPU `RenderNode` backdrop (`BackdropCoordinator`, `BackdropSource`, 16 MiB cap, 0 idle recordings), `GlassRenderer`/`GlassSurface`, `OriginalStateStore`, `MediaSurfacePolicy`, `NavbarChromeController`, `MiniPlayerChromeController` | **Implemented locally** | TDD unit tests (host geometry/exclusion, shared backdrop idle=0, 5 tabs preserved incl. Create/Premium, IME suspend, video fallback, 100% restore) + lint + APK build |
 | **PR C** | `pr-c` -> `pr-b` | Expanded `NowPlayingActivity`, `WindowInsets` immersion (public APIs), read-only `VisualTrackState` + `TransitionEpoch` dedup, bounded `ArtworkPalette` (zero network), `VisualTransitionController` (`180–320 ms`, respects animators disabled, video/Canvas bypass) | **Implemented locally** | TDD unit tests (`A->B->C` fast skip cancel, `B->A` return, image error, animators off, video active bypass, immersion flag restore) + lint + APK build |
 | **PR D** | `pr-d` -> `pr-c` | Home, mixes, playlists, albums, and Search sticky appbars/chrome; RecyclerView/Compose recycling identity guards; selective depth budget (no per-card offscreen capture) | **Implemented; device check pending** | Fast scroll, tab switch, long lists, sticky headers, zero recycled-item state leak |
-| **PR E** | `pr-e` -> `pr-d` | Bottom sheets, context menus, decorative queue chrome, and native lyrics surface styling (existing Spotify lyrics only; zero external lyrics/unlocks) | **BACKLOG (Future Wave)** | Drag/dismiss, IME, hit-testing, TalkBack contrast, clean 100% restore |
+| **PR E** | `pr-e` -> `pr-d` | Bottom sheets, context menus, decorative queue chrome, and native lyrics surface styling (existing Spotify lyrics only; zero external lyrics/unlocks) | **Implemented; device check pending** | Drag/dismiss, IME, hit-testing, TalkBack contrast, clean 100% restore |
 | **PR F** | `pr-f` -> `pr-e` | S25 Ultra physical Perfetto validation (`120 Hz` p95/p99 frame budget), negative-profile tests, regression matrix, explicit user sign-off before any release | **BACKLOG (Future Wave)** | 5x Perfetto runs on `SM-S938B` (`p95 overrun <= baseline + 0.5 ms`), zero playback/account regressions |
 | **PR X0** | `pr-x0` -> `main` | Read-only static/contract investigation of `spotify:local` & `9.2.x` `STS` local import vs official Mix (`playlistmixing`/`automix`), 5-case matrix, synthetic WAV fixtures, integration verdict (zero mutable hooks) | **Implemented locally** | Reproducible report (`docs/x0/X0_LOCAL_MIX_INVESTIGATION.md`) + deterministic synthetic audio fixture tests (`python -m unittest`) |
 | **PR X1** | `pr-x1` -> `pr-x0` | Standalone `LocalAudioSource` (SAF) + `LocalAudioAnalyzer` (async off-main-thread BPM, beatgrid, key, reduced waveform, hash cache, manual override) | **BACKLOG (Future Wave)** | Zero network, zero catalog audio access, bounded memory, deterministic fixture accuracy |
@@ -64,6 +64,13 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] Identity guards: no list or Compose-hosted views, restore on detach/hide/id change, 200 dp / 120 dp height caps, three lenses, shared 16 MiB budget, no per-card captures.
 - [x] Tests: recycling, view reuse, scroll collapse, tab switching, kill switch, garbage collection of released views.
 - [ ] Device check: which of these screens the installed build still draws with Views (Compose screens stay native), and how the bars look.
+
+### PR E — Sheets, menus, queue and lyrics
+- [x] `features/sheets/SheetChrome`: `bottom_sheet_container`, `design_bottom_sheet`, `bottom_sheet_root`, `bottom_sheet`, `queue_sheet`, queue header/controls, in Activity and Dialog windows; background only.
+- [x] Compositor blur behind dialog sheets when the system allows cross-window blur, restored on dismiss.
+- [x] Card around the lyrics element once the host fills it; a colour the host set is kept. No lyric fetching, unlocking or entitlement change.
+- [x] Tests: clicks, content description, padding, outline, restore, dismiss, list rows, kill switches. `OriginalStateStore` no longer lets a restored drawable override host padding.
+- [ ] Device check: drag, swipe dismiss, IME in sheets, TalkBack order, contrast, and which menus are Views rather than Compose (Compose and `PopupWindow` menus stay native).
 
 ## Local validation
 

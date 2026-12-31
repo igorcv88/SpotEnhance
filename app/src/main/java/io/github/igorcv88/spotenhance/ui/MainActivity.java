@@ -74,6 +74,10 @@ public final class MainActivity extends Activity {
                 checked -> update(current.toBuilder().nowPlayingImmersion(checked).build())));
         container.addView(buildToggle("Page header glass", current.headerGlass,
                 checked -> update(current.toBuilder().headerGlass(checked).build())));
+        container.addView(buildToggle("Sheets, menus and queue", current.sheetGlass,
+                checked -> update(current.toBuilder().sheetGlass(checked).build())));
+        container.addView(buildToggle("Lyrics card", current.lyricsStyle,
+                checked -> update(current.toBuilder().lyricsStyle(checked).build())));
         container.addView(buildToggle("Local Perfetto / frame diagnostics", current.diagnosticsEnabled,
                 checked -> update(current.toBuilder().diagnosticsEnabled(checked).build())));
 

@@ -5,6 +5,11 @@
     <item name="navigation_bar" type="id" />
     <item name="app_bar_layout" type="id" />
     <item name="toolbar" type="id" />
+    <item name="bottom_sheet_container" type="id" />
+    <item name="design_bottom_sheet" type="id" />
+    <item name="queue_sheet" type="id" />
+    <item name="queue_controls_content_area" type="id" />
+    <item name="lyrics_element" type="id" />
     <item name="browse_app_bar" type="id" />
     <item name="app_bar" type="id" />
     <item name="toolbar_wrapper" type="id" />

@@ -219,4 +219,21 @@ public final class ChromeRegressionTest {
 
         assertSame(nativeBackground, banner.getBackground());
     }
+
+    @Test
+    public void restoringANativeDrawableKeepsTheHostsPadding() {
+        android.graphics.drawable.GradientDrawable padded = new android.graphics.drawable.GradientDrawable();
+        padded.setPadding(2, 2, 2, 2);
+        View view = new View(ctx());
+        view.setBackground(padded);
+        view.setPadding(20, 21, 22, 23);
+
+        OriginalStateStore store = new OriginalStateStore();
+        store.decorate(view, new ColorDrawable(0));
+        store.restore(view);
+
+        assertSame(padded, view.getBackground());
+        assertEquals(20, view.getPaddingLeft());
+        assertEquals(23, view.getPaddingBottom());
+    }
 }

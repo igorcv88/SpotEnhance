@@ -113,6 +113,11 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
 - Material appbars sit beside their content, not over it: there the lens samples the window background and the visible change is rim and tint. Content passes behind only `toolbar_wrapper` and the collapsed toolbar.
 - Compose screens expose no resource-id views; decorating them would need composable hooks, which are out of scope.
 
+### 3.9 PR E: sheets, queue and lyrics
+- View-based hosts in `9.1.94.1929`: `main_bottom_sheet_layout` (`bottom_sheet_container`), Material `design_bottom_sheet_dialog`, `layout_queue_sheet_content` (`queue_sheet`), `layout_queue_controls`, `lyrics_element` in the Now Playing overlay.
+- Sheets use a frosted drawable, not the AGSL renderer: no backdrop recording, no GPU offscreen cost, and Dialog windows cannot sample the window below them anyway. Dialog depth comes from `FLAG_BLUR_BEHIND`.
+- Material's `design_bottom_sheet` usually carries a `MaterialShapeDrawable`, whose colour is not read; it stays native and its content root is styled when it has a known id and a solid colour.
+
 ### 3.5 PR X0 Static Findings (Preview for `pr-x0` Branch)
 - Bytecode & protobuf inspection of `9.1.94.1929` and `9.2.14.2576` confirms **why `spotify:local` files are non-mixable in official Mix**:
   1. `OpenedAudioFiles.toSpotifyLocalUri(LocalFile)` (`classes2.dex`) encodes local files strictly as `spotify:local:<artist>:<album>:<title>:<durationSec>` (no base62 catalog ID). Even `9.2.x`'s newer `STS` import flow (`spotify:internal:local_files_import` / `spotify.local_files_esperanto.proto.LocalFiles` in `Lp/c6a1;` / `Lp/ygj1;`, gated by `LocalFilesProperties` RemoteConfig) produces local items without backend audio analysis.

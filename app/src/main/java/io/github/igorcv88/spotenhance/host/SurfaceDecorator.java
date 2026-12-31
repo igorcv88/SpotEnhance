@@ -191,7 +191,7 @@ public final class SurfaceDecorator {
      * Lists and Compose hosts reuse the views inside them. ViewPager2 pages are recycler items
      * too, but they are whole screens, not cards.
      */
-    private static boolean holdsRecycledContent(View view) {
+    public static boolean holdsRecycledContent(View view) {
         if (view instanceof AbsListView) return true;
         if (view.getClass().getName().startsWith("androidx.viewpager2.")) return false;
         return isA(view, "androidx.recyclerview.widget.RecyclerView")

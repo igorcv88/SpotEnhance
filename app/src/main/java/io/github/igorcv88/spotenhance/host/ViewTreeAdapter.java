@@ -242,6 +242,11 @@ public final class ViewTreeAdapter {
         return resolved ? null : walkByEntryNames(root, entryNames);
     }
 
+    /** The host-package id named {@code name}, or {@code 0}. */
+    public static int identifierOf(View root, String name) {
+        return identifier(root, name);
+    }
+
     static synchronized int identifier(View root, String name) {
         Resources res = root.getResources();
         if (res == null || root.getContext() == null) return 0;

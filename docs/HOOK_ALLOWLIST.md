@@ -21,6 +21,8 @@ O **SpotEnhance** é um módulo LSPosed **exclusivamente estético** para o clie
 
 Cabeçalhos de página (PR D, superfície `header`) não registram hooks: são localizados por id de recurso na árvore de Views da `SpotifyMainActivity` e só têm o fundo substituído.
 
+Sheets, fila e letras (PR E, superfícies `sheet` e `lyrics`) registram um único hook pós-execução em `android.app.Dialog#show`, que só lê a janela do diálogo e substitui fundos identificados por id. Nada é alterado em toque, foco, IME ou acessibilidade.
+
 ## 3. Domínios Terminantemente Proibidos (Hard-Blocked)
 
 `CosmeticHookAllowlist` bloqueia em código (com verificação por testes unitários) qualquer tentativa de registro sobre:

@@ -39,7 +39,7 @@ public final class OriginalStateStore {
 
         /** Restores only properties decoration mutates; alpha, padding etc. stay host-owned. */
         void applyTo(View v) {
-            v.setBackground(background);
+            setBackgroundKeepingPadding(v, background);
             v.setBackgroundTintList(backgroundTintList);
             if (outlineMutated) {
                 v.setOutlineProvider(outlineProvider);
@@ -74,7 +74,7 @@ public final class OriginalStateStore {
         }
         state.decoration = decoration;
         if (current != decoration) {
-            view.setBackground(decoration);
+            setBackgroundKeepingPadding(view, decoration);
         }
         view.setBackgroundTintList(null);
     }
@@ -147,7 +147,7 @@ public final class OriginalStateStore {
             state.background = view.getBackground();
             return true;
         }
-        view.setBackground(state.background);
+        setBackgroundKeepingPadding(view, state.background);
         view.setBackgroundTintList(state.backgroundTintList);
         return true;
     }
@@ -175,6 +175,16 @@ public final class OriginalStateStore {
             }
         }
         return count;
+    }
+
+    /** {@code setBackground} applies the drawable's own padding over the host's. */
+    private static void setBackgroundKeepingPadding(View view, Drawable background) {
+        int left = view.getPaddingLeft();
+        int top = view.getPaddingTop();
+        int right = view.getPaddingRight();
+        int bottom = view.getPaddingBottom();
+        view.setBackground(background);
+        view.setPadding(left, top, right, bottom);
     }
 
     private static void adoptHostBackground(View view, SavedState state) {

@@ -1,6 +1,8 @@
 package io.github.igorcv88.spotenhance.bootstrap;
 
 import android.app.Application;
+import android.app.Dialog;
+import io.github.igorcv88.spotenhance.features.sheets.SheetChrome;
 import io.github.igorcv88.spotenhance.features.nowplaying.ExpandedNowPlayingController;
 import android.content.Context;
 
@@ -117,6 +119,23 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             registry.registerSurface(surface, ExpandedNowPlayingController.TARGET, false,
                     config, profile, () -> pageLifecycle.addListener(controller), null);
         }
+        SheetChrome sheets = new SheetChrome(config, health);
+        String surface = config.isSurfaceEnabled(SheetChrome.SHEETS)
+                ? SheetChrome.SHEETS : SheetChrome.LYRICS;
+        registry.registerSurface(surface, "android.app.Dialog", false, config, profile, () -> {
+            pageLifecycle.addListener(sheets);
+            XposedHelpers.findAndHookMethod(Dialog.class, "show", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.hasThrowable()) return;
+                    try {
+                        sheets.onDialogShown((Dialog) param.thisObject);
+                    } catch (Throwable failure) {
+                        ModuleLog.error("Dialog styling failed", failure);
+                    }
+                }
+            });
+        }, null);
         ModuleLog.info("Chrome visual surfaces registered for profile " + profile.versionName());
     }
 }

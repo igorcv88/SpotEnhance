@@ -92,4 +92,10 @@ public final class CosmeticAllowlistAndRegistryTest {
         assertEquals(1, health.snapshot("navbar").fallbacks);
         assertEquals("IllegalStateException", health.snapshot("navbar").lastFallbackReason);
     }
+
+    @Test
+    public void dialogWindowsMayBeObservedForSheetStyling() {
+        org.junit.Assert.assertTrue(
+                CosmeticHookAllowlist.isAllowedTarget("sheet", "android.app.Dialog", false));
+    }
 }

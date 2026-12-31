@@ -27,6 +27,7 @@ public final class CosmeticHookAllowlist {
     private static final Set<String> ALLOWED_UI_PREFIXES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "android.app.Application",
             "android.app.Activity",
+            "android.app.Dialog",
             "android.view.View",
             "android.widget.ImageView",
             "com.spotify.music.SpotifyMainActivity",
