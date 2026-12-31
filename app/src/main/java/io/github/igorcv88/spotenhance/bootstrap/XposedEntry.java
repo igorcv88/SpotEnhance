@@ -1,6 +1,7 @@
 package io.github.igorcv88.spotenhance.bootstrap;
 
 import android.app.Application;
+import io.github.igorcv88.spotenhance.features.nowplaying.ExpandedNowPlayingController;
 import android.content.Context;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -110,6 +111,12 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
                 new io.github.igorcv88.spotenhance.host.VisualHost(health, frameMetrics, config);
         pageLifecycle.addListener(visualHost);
         visualHost.registerChromeSurfaces(classLoader, profile, registry);
+        for (String surface : new String[]{"nowplaying", "immersion"}) {
+            ExpandedNowPlayingController controller =
+                    new ExpandedNowPlayingController(config, surface.equals("immersion"));
+            registry.registerSurface(surface, ExpandedNowPlayingController.TARGET, false,
+                    config, profile, () -> pageLifecycle.addListener(controller), null);
+        }
         ModuleLog.info("Chrome visual surfaces registered for profile " + profile.versionName());
     }
 }

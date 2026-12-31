@@ -10,11 +10,11 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 |---|---|---|---|---|
 | **PR A** | `pr-a` -> `main` | Foundation, fail-closed profiles (`9.1.94.1929` & `9.2.14.2576`), cosmetic allowlist, zero-`INTERNET` settings app, `OpticalLabActivity` + `LensShader`, sanitized diagnostics | **DONE** | `14/14` unit tests, `lintDebug` 0 errors, `assembleDebug` 0 permissions, offline DEX extractor verified on both APKs |
 | **PR B** | `pr-b` -> `pr-a` | Local GPU `RenderNode` backdrop (`BackdropCoordinator`, `BackdropSource`, 16 MiB cap, 0 idle recordings), `GlassRenderer`/`GlassSurface`, `OriginalStateStore`, `MediaSurfacePolicy`, `NavbarChromeController`, `MiniPlayerChromeController` | **Implemented locally** | TDD unit tests (host geometry/exclusion, shared backdrop idle=0, 5 tabs preserved incl. Create/Premium, IME suspend, video fallback, 100% restore) + lint + APK build |
-| **PR C** | `pr-c` -> `pr-b` | Expanded `NowPlayingActivity`, `WindowInsets` immersion (public APIs), read-only `VisualTrackState` + `TransitionEpoch` dedup, bounded `ArtworkPalette` (zero network), `VisualTransitionController` (`180–320 ms`, respects animators disabled, video/Canvas bypass) | **PLANNED (This Wave)** | TDD unit tests (`A->B->C` fast skip cancel, `B->A` return, image error, animators off, video active bypass, immersion flag restore) + lint + APK build |
+| **PR C** | `pr-c` -> `pr-b` | Expanded `NowPlayingActivity`, `WindowInsets` immersion (public APIs), read-only `VisualTrackState` + `TransitionEpoch` dedup, bounded `ArtworkPalette` (zero network), `VisualTransitionController` (`180–320 ms`, respects animators disabled, video/Canvas bypass) | **Implemented locally** | TDD unit tests (`A->B->C` fast skip cancel, `B->A` return, image error, animators off, video active bypass, immersion flag restore) + lint + APK build |
 | **PR D** | `pr-d` -> `pr-c` | Home, mixes, playlists, albums, and Search sticky appbars/chrome; RecyclerView/Compose recycling identity guards; selective depth budget (no per-card offscreen capture) | **BACKLOG (Future Wave)** | Fast scroll, tab switch, long lists, sticky headers, zero recycled-item state leak |
 | **PR E** | `pr-e` -> `pr-d` | Bottom sheets, context menus, decorative queue chrome, and native lyrics surface styling (existing Spotify lyrics only; zero external lyrics/unlocks) | **BACKLOG (Future Wave)** | Drag/dismiss, IME, hit-testing, TalkBack contrast, clean 100% restore |
 | **PR F** | `pr-f` -> `pr-e` | S25 Ultra physical Perfetto validation (`120 Hz` p95/p99 frame budget), negative-profile tests, regression matrix, explicit user sign-off before any release | **BACKLOG (Future Wave)** | 5x Perfetto runs on `SM-S938B` (`p95 overrun <= baseline + 0.5 ms`), zero playback/account regressions |
-| **PR X0** | `pr-x0` -> `main` | Read-only static/contract investigation of `spotify:local` & `9.2.x` `STS` local import vs official Mix (`playlistmixing`/`automix`), 5-case matrix, synthetic WAV fixtures, integration verdict (zero mutable hooks) | **PLANNED (This Wave)** | Reproducible report (`docs/x0/X0_LOCAL_MIX_INVESTIGATION.md`) + deterministic synthetic audio fixture tests (`python -m unittest`) |
+| **PR X0** | `pr-x0` -> `main` | Read-only static/contract investigation of `spotify:local` & `9.2.x` `STS` local import vs official Mix (`playlistmixing`/`automix`), 5-case matrix, synthetic WAV fixtures, integration verdict (zero mutable hooks) | **Implemented locally** | Reproducible report (`docs/x0/X0_LOCAL_MIX_INVESTIGATION.md`) + deterministic synthetic audio fixture tests (`python -m unittest`) |
 | **PR X1** | `pr-x1` -> `pr-x0` | Standalone `LocalAudioSource` (SAF) + `LocalAudioAnalyzer` (async off-main-thread BPM, beatgrid, key, reduced waveform, hash cache, manual override) | **BACKLOG (Future Wave)** | Zero network, zero catalog audio access, bounded memory, deterministic fixture accuracy |
 | **PR X2** | `pr-x2` -> `pr-x1` | Independent `LocalMixLab` prototype (since X0 proves official Mix requires backend traits + native `EsAutomix` + server `mix-list-lens`) with audible editable transitions across user-authorized SAF files | **BACKLOG (Future Wave)** | Audible editable local transition, plan persistence/resume, zero catalog spoofing |
 | **PR X3** | `pr-x3` -> `pr-x2` | Thermal/battery/120 Hz isolation validation, SAF permission revocation & missing-file fallbacks, explicit keep-separate or close decision | **BACKLOG (Future Wave)** | Official playlists & visual module completely unaffected |
@@ -43,14 +43,20 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] `features/chrome/NavbarChromeController` & `MiniPlayerChromeController` + `XposedEntry` registration via `HookRegistry`.
 
 ### PR C — Expanded Now Playing + Track Transitions
-- [ ] `motion/TransitionEpoch` & `motion/VisualTrackState` (immutable, generation-deduped, zero retained Spotify objects).
-- [ ] `motion/ArtworkPalette` (bounded local `Drawable`/`Bitmap` swatch extraction, zero network, contrast-safe tint).
-- [ ] `motion/VisualTransitionController` (`180–320 ms` visual crossfade, respects `animatorsEnabled == false`, cancels on fast skip `A->B->C`, zero playback/audio coupling).
-- [ ] `features/nowplaying/NowPlayingImmersionController` (public `WindowInsetsController`, full window state restoration).
-- [ ] `features/nowplaying/ReadOnlyTrackObserver` & `ExpandedNowPlayingController` (`OverlayHidingGradientBackgroundView`, `PeekScrollView`, `cover_art_container`, `VideoSurfaceView` bypass) + `XposedEntry` wiring.
+- [x] `motion/TransitionEpoch` & `motion/VisualTrackState` (immutable, generation-deduped, zero retained Spotify objects).
+- [x] `motion/ArtworkPalette` (bounded local `Drawable`/`Bitmap` swatch extraction, zero network, contrast-safe tint).
+- [x] `motion/VisualTransitionController` (`180–320 ms` visual crossfade, respects `animatorsEnabled == false`, cancels on fast skip `A->B->C`, zero playback/audio coupling).
+- [x] `features/nowplaying/NowPlayingImmersionController` (public `WindowInsetsController`, full window state restoration).
+- [x] `features/nowplaying/ReadOnlyTrackObserver` & `ExpandedNowPlayingController` (`OverlayHidingGradientBackgroundView`, `PeekScrollView`, `cover_art_container`, `VideoSurfaceView` bypass) + `XposedEntry` wiring.
 
 ### PR X0 — Experimental Local Files Mix Investigation
-- [ ] Disassemble `not-mixable.reason` enums (`Lp/ftn0;` in `9.1.94.1929`, `Lp/fju0;` in `9.2.14.2576`).
-- [ ] Author `docs/x0/X0_LOCAL_MIX_INVESTIGATION.md` (problem statement, `9.1.94` vs `9.2.14` delta, 5-case matrix, DEX/proto/Esperanto contracts, gate decision).
-- [ ] Author `docs/x0/HANDOFF_X.md` (X1–X3 roadmap & S25U 120 Hz isolation budget).
-- [ ] Author `tools/x0/generate_synthetic_fixtures.py` & `tools/x0/test_synthetic_fixtures.py` (deterministic synthetic WAV beatgrid fixtures + unit tests).
+- [x] Disassemble `not-mixable.reason` enums (`Lp/ftn0;` in `9.1.94.1929`, `Lp/fju0;` in `9.2.14.2576`).
+- [x] Author `docs/x0/X0_LOCAL_MIX_INVESTIGATION.md` (problem statement, `9.1.94` vs `9.2.14` delta, 5-case matrix, DEX/proto/Esperanto contracts, gate decision).
+- [x] Author `docs/x0/HANDOFF_X.md` (X1–X3 roadmap & S25U 120 Hz isolation budget).
+- [x] Author `tools/x0/generate_synthetic_fixtures.py` & `tools/x0/test_synthetic_fixtures.py` (deterministic synthetic WAV beatgrid fixtures + unit tests).
+
+## Local validation
+
+B and C passed debug unit tests, lint and assembly. The shared recording test uses native Robolectric graphics. Native Robolectric rejected the AGSL child shader eval expression in a separate experiment. Shader rendering and actual host restoration still require device validation. C observes artwork changes only and crossfades a background tint. Hardware-only or unsupported drawables retain the native background. Immersion hides only the status bar.
+
+X0 lives on pr-x0, independently based on main. Its fixture test passed. The five playback scenarios are predictions awaiting device checks.
