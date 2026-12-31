@@ -84,6 +84,7 @@ public final class NavbarChromeController {
                 ? navBar.getResources().getDisplayMetrics().density
                 : 3.0f;
         entry.surface.updateConfig(config, density, 0f, true);
+        entry.surface.markBackdropDirty();
         if (!entry.imeSuspended) {
             coordinator.registerGlassHost(SURFACE_NAME, navBar);
             stateStore.decorate(navBar, entry.surface);

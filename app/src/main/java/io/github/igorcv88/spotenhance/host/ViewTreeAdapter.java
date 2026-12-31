@@ -242,7 +242,7 @@ public final class ViewTreeAdapter {
         return resolved ? null : walkByEntryNames(root, entryNames);
     }
 
-    private static synchronized int identifier(View root, String name) {
+    static synchronized int identifier(View root, String name) {
         Resources res = root.getResources();
         if (res == null || root.getContext() == null) return 0;
         Map<String, Integer> byName = ID_CACHE.computeIfAbsent(res, key -> new HashMap<>());

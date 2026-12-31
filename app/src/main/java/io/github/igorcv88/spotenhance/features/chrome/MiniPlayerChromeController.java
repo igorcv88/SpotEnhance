@@ -137,6 +137,7 @@ public final class MiniPlayerChromeController {
                 : 3.0f;
         final float radiusPx = entry.cornerRadiusPx > 0f ? entry.cornerRadiusPx : DEFAULT_CORNER_RADIUS_DP * density;
         entry.surface.updateConfig(config, density, radiusPx, true);
+        entry.surface.markBackdropDirty();
 
         coordinator.registerGlassHost(SURFACE_NAME, miniBar);
         if (miniBar.getBackground() != entry.surface) {

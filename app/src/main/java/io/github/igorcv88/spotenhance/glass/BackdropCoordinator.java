@@ -36,7 +36,7 @@ public final class BackdropCoordinator {
     private final FeatureHealth health;
     private final FrameMetrics frameMetrics;
     private final Map<View, String> activeHosts = new WeakHashMap<>();
-    private final Map<View, Long> lensBytes = new WeakHashMap<>();
+    private final WindowGlassState state;
     private final BackdropSource sharedChromeSource = new BackdropSource();
 
     private SceneFrame currentFrame;
@@ -51,6 +51,12 @@ public final class BackdropCoordinator {
     }
 
     public BackdropCoordinator(View windowRoot, FeatureHealth health, FrameMetrics frameMetrics) {
+        this(windowRoot, health, frameMetrics, new WindowGlassState());
+    }
+
+    public BackdropCoordinator(View windowRoot, FeatureHealth health, FrameMetrics frameMetrics,
+            WindowGlassState state) {
+        this.state = state;
         this.windowRoot = windowRoot;
         this.health = health == null ? new FeatureHealth() : health;
         this.frameMetrics = frameMetrics;
@@ -72,12 +78,13 @@ public final class BackdropCoordinator {
     public synchronized void registerGlassHost(String surfaceName, View hostView) {
         if (hostView == null) return;
         activeHosts.put(hostView, surfaceName == null ? "chrome" : surfaceName);
+        state.addHost(hostView, this);
         dirtyFlag = true;
     }
 
     public synchronized void unregisterGlassHost(View hostView) {
         if (hostView == null) return;
-        lensBytes.remove(hostView);
+        state.removeHost(hostView);
         if (activeHosts.remove(hostView) != null) {
             dirtyFlag = true;
         }
@@ -122,7 +129,7 @@ public final class BackdropCoordinator {
         if (union.isEmpty()) {
             return null;
         }
-        if (!withinGpuBudget(union.width(), union.height(), lensTotalLocked(null))) {
+        if (!state.tryReserve(this, estimateGpuBytes(union.width(), union.height()))) {
             health.recordFallback("backdrop", "gpu_budget_exceeded");
             return null;
         }
@@ -138,7 +145,7 @@ public final class BackdropCoordinator {
 
         long token = frameMetrics == null ? 0L : frameMetrics.begin(FrameMetrics.SLOT_BACKDROP_RECORD);
         try {
-            Set<View> excluded = new HashSet<>(activeHosts.keySet());
+            Set<View> excluded = state.hosts();
             List<ViewTreeAdapter.Layer> sampleable =
                     ViewTreeAdapter.collectBackdropLayers(windowRoot, union, excluded);
             long bytes = estimateGpuBytes(union.width(), union.height());
@@ -179,33 +186,19 @@ public final class BackdropCoordinator {
 
     /**
      * Claims offscreen bytes for one host's lens layers. Returns {@code false}, claiming nothing,
-     * when the shared capture plus all lenses would exceed {@link #MAX_GPU_BUDGET_BYTES}.
+     * when the window's captures plus lenses would exceed {@link #MAX_GPU_BUDGET_BYTES}.
      */
     public synchronized boolean tryReserveLens(View host, long bytes) {
-        if (host == null || bytes <= 0L) return false;
-        long capture = currentFrame == null ? 0L : currentFrame.estimatedGpuBytes;
-        if (capture + lensTotalLocked(host) + bytes > MAX_GPU_BUDGET_BYTES) {
-            lensBytes.remove(host);
-            return false;
-        }
-        lensBytes.put(host, bytes);
-        return true;
+        return host != null && state.tryReserve(host, bytes);
     }
 
-    public synchronized long reservedBytes() {
-        return (currentFrame == null ? 0L : currentFrame.estimatedGpuBytes) + lensTotalLocked(null);
-    }
-
-    private long lensTotalLocked(View except) {
-        long total = 0L;
-        for (Map.Entry<View, Long> e : lensBytes.entrySet()) {
-            if (e.getKey() != except) total += e.getValue();
-        }
-        return total;
+    public long reservedBytes() {
+        return state.total();
     }
 
     public synchronized void release() {
-        lensBytes.clear();
+        state.release(this);
+        for (View host : activeHosts.keySet()) state.release(host);
         currentFrame = null;
         lastRecordedVsyncNs = Long.MIN_VALUE;
         lastGeometryHash = 0;
