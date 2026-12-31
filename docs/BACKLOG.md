@@ -50,6 +50,8 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] `motion/VisualTransitionController` (`180–320 ms` visual crossfade, respects `animatorsEnabled == false`, cancels on fast skip `A->B->C`, zero playback/audio coupling).
 - [x] `features/nowplaying/NowPlayingImmersionController` (public `WindowInsetsController`, full window state restoration).
 - [x] `features/nowplaying/ReadOnlyTrackObserver` & `ExpandedNowPlayingController` (`OverlayHidingGradientBackgroundView`, `PeekScrollView`, `cover_art_container`, `VideoSurfaceView` bypass) + `XposedEntry` wiring.
+- [x] Consolidation: Liquid Glass on `revised_template_sticky_header`, `playback_controls_container` and `revised_template_overlay_footer` through `host/SurfaceDecorator`; tint from `HARDWARE` and crossfading artwork.
+- [ ] Device check: capsule sizing, tint over real covers, `9.2.14` id presence, restoration.
 
 ### PR X0 — Experimental Local Files Mix Investigation
 - [x] Disassemble `not-mixable.reason` enums (`Lp/ftn0;` in `9.1.94.1929`, `Lp/fju0;` in `9.2.14.2576`).
@@ -59,6 +61,6 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 
 ## Local validation
 
-B and C passed debug unit tests, lint and assembly. The shared recording test uses native Robolectric graphics. Native Robolectric rejected the AGSL child shader eval expression in a separate experiment. Shader rendering and actual host restoration still require device validation. C observes artwork changes only and crossfades a background tint. Hardware-only or unsupported drawables retain the native background. Immersion hides only the status bar.
+B and C pass debug unit tests, lint and both assemblies. The shipped AGSL compiles under Robolectric SDK 35; shader pixels, host restoration, and hook behaviour still require a device. Now Playing ids were read from the `9.1.94.1929` resources; no `9.2.14.2576` APK was available, so those surfaces no-op there if the ids differ. Immersion hides only the status bar.
 
 X0 lives on pr-x0, independently based on main. Its fixture test passed. The five playback scenarios are predictions awaiting device checks.

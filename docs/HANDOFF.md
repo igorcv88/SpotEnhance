@@ -102,6 +102,11 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
 - **Backdrop painting:** `View.draw` ignores the view's own scroll, and containers of a glass host must paint their background before their children (`BackdropSource.paintRegion`).
 - **Fail-closed at runtime:** lifecycle listeners, layout passes, hook bodies and lens draws catch their own failures.
 
+### 3.7 PR C Consolidation: chrome decorator and Now Playing ids
+- `host/SurfaceDecorator` + `host/DecorationSpec` render any id-identified chrome: list items are never decorated, views restore on detach/hide/id change/kill switch, three lenses per window, one `WindowGlassState` budget shared by all backdrops (top and bottom chrome use separate captures so their union never spans the screen).
+- `revised_template_page_layout`: `PeekScrollView` > `OverlayHidingGradientBackgroundView` (includes `revised_template_overlay`: `player_overlay_header`, `player_overlay_footer`, `playback_controls_container`, `revised_template_overlay_footer`) + `ScrollCardsContainer`; `revised_template_sticky_header` is an `EncoreViewStub` over the scroll.
+- Ids come from the `9.1.94.1929` APK only.
+
 ### 3.5 PR X0 Static Findings (Preview for `pr-x0` Branch)
 - Bytecode & protobuf inspection of `9.1.94.1929` and `9.2.14.2576` confirms **why `spotify:local` files are non-mixable in official Mix**:
   1. `OpenedAudioFiles.toSpotifyLocalUri(LocalFile)` (`classes2.dex`) encodes local files strictly as `spotify:local:<artist>:<album>:<title>:<durationSec>` (no base62 catalog ID). Even `9.2.x`'s newer `STS` import flow (`spotify:internal:local_files_import` / `spotify.local_files_esperanto.proto.LocalFiles` in `Lp/c6a1;` / `Lp/ygj1;`, gated by `LocalFilesProperties` RemoteConfig) produces local items without backend audio analysis.
