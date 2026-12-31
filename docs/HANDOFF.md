@@ -1,0 +1,118 @@
+# SpotEnhance — AI Insights & Session Handoff
+
+Last updated: **PR A completed & verified green** (`2026-12-31`).
+
+> **Purpose:** Continuously maintained engineering handoff and AI reverse-engineering insights so any agent or contributor can resume seamlessly across context boundaries without re-decompiling APKs or guessing architectural invariants.
+
+---
+
+## 1. Non-Negotiable Scope & Guardrails
+
+1. **Strictly Aesthetic LSPosed Module (`PRs A–F`):**
+   - Module package: `io.github.igorcv88.spotenhance` (neutral identity `SpotEnhance`, neutral prism icon, **zero** Spotify logos/trademarks/assets).
+   - Host scope: **exclusively** `com.spotify.music`, main UI process (`processName == "com.spotify.music"`).
+   - **Zero `INTERNET` permission** in `AndroidManifest.xml` (enforced by unit test `ManifestAndScopeTest`).
+   - **Fail-closed:** Unknown Spotify `versionName` / `versionCode` aborts hook installation immediately and leaves official UI 100% native.
+   - **Bootstrap safe default:** `ConfigSnapshot.effectsEnabled` defaults to `false` in PR A bootstrap until explicitly toggled in `MainActivity` (`ConfigTransport` `ContentProvider`).
+   - **Hard Hook Allowlist (`CosmeticHookAllowlist`):** Runtime-blocks any hook targeting `auth`, `login`, `oauth`, `token`, `entitlement`, `productstate`, `billing`, `adsmode`, `drm`, `widevine`, `okhttp`, `http`, `spclient`, `cosmos`, `esperanto`, `automix`, `playlistmixing`, `exoplayer`, `audiotrack`, `decoder`, `integrity`, etc. Read-only observers (`AutoValue_PlayerState$Builder`, `PlayerState`, `ContextTrack`, `VideoSurfaceView`) are permitted **only** when `readOnlyObserver == true` and must never mutate arguments/return values or retain player model references.
+   - **Licensing:** Combined module is distributed under **GPL-3.0-only** (`LICENSE` + `NOTICE` + `LICENSES/MIT-*.txt`) due to adaptation of AGSL/RenderNode glass concepts from `InstaEclipse@0b27f99` (GPL-3.0), alongside MIT donors `OneUILiquidGlass@0ee1e7e`, `SpotiTheme@4bf28f6`, and `wamako/Plus@bb2ec1e`. `SpotifyStatusBarImmersive` (no license) is **never** copied; immersion in PR C is reimplemented from scratch using public `WindowInsetsController` APIs.
+2. **Experimental Local Mix Track (`PRs X0–X3`):**
+   - **Completely separate** from the visual module (`pr-x0` branches directly from `main`, **zero mutable hooks**).
+   - Must never spoof catalog track IDs, alter entitlement/region/auth, touch DRM/encrypted cache, or inject a competing background player inside `com.spotify.music`.
+3. **Git & CI Policy:**
+   - Stacked visual PRs (**do NOT auto-merge**):
+     - `pr-a` -> `main` (Foundation + Optical Lab + Profiles + Diagnostics)
+     - `pr-b` -> `pr-a` (GPU Backdrop + GlassRenderer + Navbar + Mini-Player)
+     - `pr-c` -> `pr-b` (Expanded Now Playing + Read-Only Track Transitions + WindowInsets Immersion)
+   - Independent experimental PR (**do NOT auto-merge**):
+     - `pr-x0` -> `main` (Local Files vs Official Mix Investigation + Synthetic Audio Fixtures)
+   - Always run `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` locally and confirm exit `0` before pushing to preserve GitHub Actions budget.
+   - note on Windows Robolectric: `app/src/test/resources/robolectric.properties` pins `sdk=34` because Robolectric `4.14.1` caps at API 35 while `compileSdk` / `targetSdk` is `36`.
+
+---
+
+## 2. Target Device & Verified Spotify Artifacts
+
+- **Target Reference Device:** Samsung Galaxy S25 Ultra (`SM-S938B`), Android 17 (`SDK 37`), One UI `90000`, `1440x3120`, 120 Hz adaptive (`8.33 ms` frame period), Xposed API `82`.
+- **Two Exact Pinned Profiles Supported (`TargetResolver`):**
+  1. **`9.1.94.1929` (`versionCode = 147600575`):**
+     - Monolithic APK SHA-256: `a0a6fbe6b87249bd3de88f16b342cce233f94513d41a0f6f2a06558ba51a9304` (`152,188,835` bytes, `classes.dex`..`classes14.dex`).
+  2. **`9.2.14.2576` (`versionCode = 150226544`, pulled read-only from the S25 Ultra):**
+     - `base.apk` SHA-256: `c9afd411b92e51c34d777e89d12e6c08aa05b6d72af529e5e02a3c5587f422bb` (`128,895,771` bytes, `classes.dex`..`classes15.dex`).
+     - Split APKs: `split_config.arm64_v8a.apk` (`2eb06b21521a...`), `split_config.en.apk` (`92b750a88ba5...`), `split_config.xxhdpi.apk` (`d8ef2d3217c4...`).
+- **Offline Profile Verifier:** `python tools/extract_spotify_profile.py <apk>` deterministically validates all profile method/field descriptors against raw DEX tables without runtime DexKit overhead.
+
+---
+
+## 3. Reverse-Engineering Insights & Obfuscation Deltas
+
+### 3.1 Stable Unobfuscated Signatures (Identical in `9.1.94.1929` and `9.2.14.2576`)
+- `com.spotify.music.SpotifyMainActivity->onCreate(Bundle)V`
+- `com.spotify.mainlayout.ui.view.containers.MainLayoutContentContainerView`:
+  - `setBackgroundColor-8_81llA(J)V` (Kotlin value-class `Color` setter on mini-player container)
+  - `getBackgroundColor-0d7_KjU()J`
+  - `getCornerRadius-D9Ej5fM()F`
+- `com.spotify.mainlayout.ui.view.gradient.MainLayoutGradientView`:
+  - `<init>(Context, AttributeSet)V`
+  - `setBottomColor(Integer)V`, `getBottomColor()Integer`, `setTopColor(Integer)V`, `getTopColor()Integer`
+- `com.spotify.nowplaying.musicinstallation.NowPlayingActivity->onCreate(Bundle)V`
+- `com.spotify.nowplaying.scroll.view.PeekScrollView-><init>(Context, AttributeSet, int)V`
+- `com.spotify.nowplaying.uiusecases.overlay.OverlayHidingGradientBackgroundView`:
+  - `<init>(Context, AttributeSet, int)V`
+  - `setColor(I)V`
+- `com.spotify.betamax.player.VideoSurfaceView`:
+  - `getSurfaceView()Landroid/view/SurfaceView;`
+  - `getTextureView()Landroid/view/TextureView;`
+- `com.spotify.player.model.AutoValue_PlayerState$Builder->build()Lcom/spotify/player/model/PlayerState;`
+- `com.spotify.player.model.ContextTrack->uid()Ljava/lang/String;`
+
+### 3.2 Obfuscated Symbols That Changed Across Builds (Pinned in `Profile_*`)
+
+| Role | `9.1.86.2432` (SpotiTheme) | `9.1.94.1929` (`Profile_9_1_94_1929`) | `9.2.14.2576` (`Profile_9_2_14_2576`) |
+|---|---|---|---|
+| `player.overlayDrawable` (`GradientDrawable` field on `OverlayHidingGradientBackgroundView`) | `R0` | **`V0`** (`classes9.dex`) | **`S0`** (`classes10.dex`) |
+| `artwork.currentTrack` (`PlayerState.track()` Optional return type) | `Lp/jz80;` | **`Lp/t1q0;`** (`c()Z`, `b()Object`) | **`Lp/uyw0;`** (`c()Z`, `b()Object`) |
+| `artwork.trackMetadata` (`ContextTrack.metadata()` ImmutableMap return type, implements `java.util.Map`) | `Lp/ttv;` | **`Lp/on70;`** | **`Lp/j6c0;`** |
+
+### 3.3 XML Layout & View Hierarchy Insights (`aapt2 dump xmltree`)
+- **Mini-Player (`res/layout/now_playing_bar.xml`):**
+  - Root is `androidx.constraintlayout.motion.widget.MotionLayout` (`@id/now_playing_bar_layout`, `clipToOutline=true`), hosted inside `MainLayoutContentContainerView` (`now_playing_mini_container` / `now_playing_view_container`).
+  - Contains `1:1` `ImageView` cover art, `CarouselView`, action stubs, 2dp `ProgressBar`, and video surface:
+    - In `9.1.94.1929`: direct `com.spotify.betamax.player.VideoSurfaceView` child.
+    - In `9.2.14.2576`: `ViewStub` inflating `@layout/now_playing_bar_video_surface` on demand! Therefore `MediaSurfacePolicy` must dynamically check live visible `SurfaceView` / `TextureView` / `VideoSurfaceView` subtrees at refresh time, not just once at attach.
+- **Expanded Cover Art (`res/layout/square_cover_art_content.xml`):**
+  - Root `FrameLayout` (`@id/music_container`) -> `FrameLayout` (`@id/cover_art_container`) -> `ImageView` child.
+  - **Important delta:** Resource entry name `cover_art_image` existed in `9.1.94.1929` but was removed/renamed in `9.2.14.2576`. In PR C, always locate the cover `ImageView` by resolving `@id/cover_art_container` (present in both builds!) and inspecting its `ImageView` child(ren), rather than hardcoding `cover_art_image` alone.
+- **Bottom Chrome (`navigation_bar`, `navigation_bar_wrapper`, `bottom_gradient`):**
+  - `MainLayoutGradientView` paints a tall opaque-to-transparent dark legibility scrim behind the bottom bar. Separating/attenuating that decorative gradient from the refractive `GlassSurface` prevents the lens from refracting pitch-black gradient ink while preserving tab label contrast and keeping all tabs (`Home`, `Search`, `Your Library`, `Create`, `Premium`) untouched.
+
+### 3.4 Key Optical & GPU Architecture Notes (PR B & C)
+- **Why view-level `View.setRenderEffect` alone cannot render backdrop glass:** Android's `View.setRenderEffect` applies the shader to the View's *own* `RenderNode` contents, not what lies behind it.
+- **Approved 120 Hz GPU Pipeline:**
+  1. `ViewTreeAdapter.collectBackdropViews(windowRoot, captureRect, activeGlassHosts)` gathers visible background views intersecting the lens region + `24dp` margin while **strictly excluding** all registered glass hosts and their descendants (zero self-reflection, zero temporary `setVisibility(INVISIBLE)` hacks, zero `Bitmap` / `PixelCopy` readback).
+  2. `BackdropCoordinator` + `BackdropSource` record a single shared local GPU `RenderNode` (`se_backdrop_region`) per window frame when `navbar` and `miniplayer` are adjacent, with **zero re-recordings during steady idle** (`!dirty && geometryHash == lastGeometryHash`) and a hard `16 MiB` offscreen budget (`BackdropCoordinator.MAX_GPU_BUDGET_BYTES`).
+  3. Each `GlassSurface` owns an isolated `LensShader` (`RuntimeShader`) + `blurNode` + `clipNode`, rebuilding chained `RenderEffect` **only** when `LensShader.updateUniforms(...)` reports a uniform/fingerprint change (zero shader compilation during scroll).
+  4. Whenever `Canvas.isHardwareAccelerated()` is `false` (e.g., Robolectric tests or software fallback) or `MediaSurfacePolicy` detects `ACTIVE_VIDEO_SURFACE` (`SurfaceView`/`TextureView`), fall back cleanly without crashing or hallucinating hidden video pixels.
+
+### 3.5 PR X0 Static Findings (Preview for `pr-x0` Branch)
+- Bytecode & protobuf inspection of `9.1.94.1929` and `9.2.14.2576` confirms **why `spotify:local` files are non-mixable in official Mix**:
+  1. `OpenedAudioFiles.toSpotifyLocalUri(LocalFile)` (`classes2.dex`) encodes local files strictly as `spotify:local:<artist>:<album>:<title>:<durationSec>` (no base62 catalog ID). Even `9.2.x`'s newer `STS` import flow (`spotify:internal:local_files_import` / `spotify.local_files_esperanto.proto.LocalFiles` in `Lp/c6a1;` / `Lp/ygj1;`, gated by `LocalFilesProperties` RemoteConfig) produces local items without backend audio analysis.
+  2. Playlist item Mix eligibility (`Lp/dlj0;` in `9.1.94` / `Lp/urp0;` in `9.2.14`) requires playlist format-list attribute `"mix"` (`"mix-type" != "only-auto"`), item signal `"set-transition"`, and item attribute `"not-mixable" != "true"` (with `"not-mixable.reason"` mapped to enum `Lp/ftn0;` / `Lp/fju0;`).
+  3. Official Mix editor & playback depend on three catalog-coupled native/backend subsystems:
+     - **Extended Metadata traits:** `MixabilityTrait`, `Mixability`, `ThreeBandWaveforms` (`lows_`, `mids_`, `highs_`), `TrackSections`, `Cuepoints` (missing waveforms trigger `mixing_edit_page_missing_waveform_data_warning`).
+     - **Native C++ Esperanto Automix engine** in `liborbit-jni-spotify.so` (`spotify.automix.esperanto.proto.Automix`, `GetComputedTransitionsRequest` with `EsAutomix$TrackPair`).
+     - **Server Playlist Lens storage:** `mix-list-lens/api/v0/store-transition` (`StoreTransitionRequest` + `HarmonizeSaveRequestBody` with server `etag_`).
+  4. **Architectural Verdict for X0:** No legitimate supported host contract exists to feed local SAF audio + local analysis into official Spotify Mix while preserving `spotify:local` identity. Therefore X1/X2 must pursue an independent **`LocalMixLab`** rather than spoofing catalog eligibility inside Spotify.
+
+---
+
+## 4. Verification Quick Commands
+
+```powershell
+# Run full unit test suite + Android Lint + Debug APK build
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+
+# Offline DEX verification against both Spotify APKs
+python tools\extract_spotify_profile.py "C:\path\to\Spotify_9.1.94.1929.apk"
+python tools\extract_spotify_profile.py "C:\path\to\Spotify_9.2.14.2576_base.apk"
+```

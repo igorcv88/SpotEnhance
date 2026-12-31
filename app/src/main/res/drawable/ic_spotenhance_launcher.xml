@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Neutral prism/lens emblem: zero Spotify marks, colors, or assets. -->
+    <path
+        android:fillColor="#FF10141C"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#337CC4FF"
+        android:strokeColor="#CCBCE3FF"
+        android:strokeWidth="2.5"
+        android:pathData="M26,34C26,27.37 31.37,22 38,22H70C76.63,22 82,27.37 82,34V74C82,80.63 76.63,86 70,86H38C31.37,86 26,80.63 26,74V34Z" />
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M36,34H72C73.1,34 74,34.9 74,36C74,37.1 73.1,38 72,38H36C34.9,38 34,37.1 34,36C34,34.9 34.9,34 36,34Z" />
+    <path
+        android:fillColor="#4499D6FF"
+        android:pathData="M54,44L68,68H40L54,44Z" />
+</vector>

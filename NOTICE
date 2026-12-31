@@ -1,0 +1,53 @@
+SpotEnhance
+Copyright 2026 Igor (igorcv88)
+
+SpotEnhance is an independent, cosmetic-only LSPosed visual enhancement module.
+It is NOT affiliated with, endorsed by, or sponsored by Spotify AB. No Spotify
+trademarks, icons, package names, or assets are bundled or used as module identity.
+
+License
+-------
+The combined work, including compiled APK artifacts, is distributed under the
+GNU General Public License, version 3 only (GPL-3.0-only). See LICENSE.
+
+Third-Party Attributions and Donor Provenance
+---------------------------------------------
+1. InstaEclipse (https://github.com/igorcv88/InstaEclipse, revision 0b27f99c0b62ebacda2ac337cce91acc6175665f)
+   License: GPL-3.0-only.
+   Adapted: in-app dual-RenderNode (blur + clip) local backdrop recording pattern
+   and AGSL rounded-box SDF / smoothstep refraction & grazing edge reflection concepts.
+   Upstream attributions preserved from InstaEclipse NOTICE:
+     - WaEnhancerX (com.waenhancer.theme.KyantLens), GPL-3.0.
+     - Kyant0/AndroidLiquidGlass (https://github.com/Kyant0/AndroidLiquidGlass,
+       revision 65ab177e90e5c1d8c62e70cf7755841982da65f6), Copyright 2025 Kyant,
+       Apache License 2.0.
+     - compose-miuix-ui/miuix (https://github.com/compose-miuix-ui/miuix,
+       revision 6ef604ae6d53e4b241cdb89ccbf2caf86a7a33d0), Copyright 2026
+       compose-miuix-ui contributors, Apache License 2.0.
+
+2. OneUILiquidGlass (https://github.com/igorcv88/OneUILiquidGlass, revision 0ee1e7e8d5dfa073ee65bc7b27beb9f8f9faa237)
+   License: MIT (see LICENSES/MIT-OneUILiquidGlass.txt).
+   Adapted: quarter-circle Snell / parabolic bevel refraction comparison model
+   (LiquidGlassShader.REFRACT_SOURCE), outermost-interval per-Choreographer-frame
+   CPU accounting (FrameAccount / Perf), and UID-verified read-only ConfigProvider.
+   No SurfaceFlinger hook (sfhook) or compositor bridge is included.
+
+3. SpotiTheme (https://github.com/Nerver-zip/SpotiTheme, revision 4bf28f61edb56a396d1a97e3b23651dd12d20c5b)
+   License: MIT (see LICENSES/MIT-SpotiTheme.txt).
+   Adapted: fail-closed exact version profile pattern, MethodTarget/FieldTarget
+   resolution, and read-only UI target scope mappings (MainLayoutContentContainerView,
+   MainLayoutGradientView, OverlayHidingGradientBackgroundView, VideoSurfaceView,
+   and read-only PlayerState artwork metadata observation). No network download,
+   LSPatch installer, or broad global palette hooks are included.
+
+4. wamako/Plus (https://github.com/wamako/Plus, revision bb2ec1e3c40dfc5764a847c6b482e22a3e31ae86)
+   License: MIT at repository root (historical attribution to LeNerd46/SpotifyPlus).
+   Used strictly as static inspection reference for UI resource IDs and generation/epoch
+   restoration concepts. No software CPU backdrop capture, playback control hooks,
+   navigation item filtering, or JS extension runtime was copied.
+
+5. Gradle Wrapper (gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar)
+   License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+6. Xposed Bridge API (de.robv.android.xposed:api:82)
+   License: Apache License 2.0. Compile-only dependency provided by LSPosed at runtime.
