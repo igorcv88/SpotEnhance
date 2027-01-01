@@ -31,6 +31,18 @@ public final class MixPreviewProbeTest {
     }
 
     @Test
+    public void unchangedPreviewsAreLoggedTooSoBothCanBeCompared() {
+        probe.onPlayerState(TRACK, "playing", Map.of());
+        assertNull(probe.onSignal("automix-preview", PreviewTrackSwapTest.preview(TRACK, TRACK, true)));
+        log.clear();
+        probe.onPlayerState(TRACK, "playing", Map.of("audio.fade_out_start_time", "0", "title", "Private title"));
+        assertEquals(1, log.size());
+        assertTrue(log.get(0).contains("audio.fade_out_start_time=0"));
+        assertTrue("other keys are named without their value", log.get(0).contains("[title]"));
+        assertFalse(log.get(0).contains("Private title"));
+    }
+
+    @Test
     public void neverTouchesOtherSignals() {
         probe.onPlayerState(LOCAL, "playing", Map.of());
         String preview = PreviewTrackSwapTest.preview(TRACK, TRACK, true);
