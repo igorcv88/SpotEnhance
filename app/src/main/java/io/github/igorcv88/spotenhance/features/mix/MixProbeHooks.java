@@ -54,6 +54,7 @@ public final class MixProbeHooks {
     /** Spotify's own value for "Ready". */
     private static final int PERMISSION_READY = 1;
     private static final String RECIPES_FILE = "spotenhance-mix.properties";
+    private static final String FADES_FILE = "spotenhance-mix-fades.properties";
     private static final String SURFACE = "mixprobe";
 
     private MixProbeHooks() {}
@@ -72,10 +73,12 @@ public final class MixProbeHooks {
             MixPreviewProbe probe = new MixPreviewProbe(
                     line -> ModuleLog.info("Mix probe: " + line), SystemClock::elapsedRealtime);
             PlaybackLog playback = new PlaybackLog(line -> ModuleLog.info("Mix probe: " + line));
-            LocalRecipes recipes = new LocalRecipes(MixProbeHooks::recipesFile);
-            QueueTransitions transitions = new QueueTransitions(recipes::get,
+            LocalRecipes recipes = new LocalRecipes(() -> privateFile(RECIPES_FILE));
+            PreviewFades fades = new PreviewFades(new LocalRecipes(() -> privateFile(FADES_FILE)),
                     line -> ModuleLog.info("Mix probe: " + line));
-            ContextUpdater updater = new ContextUpdater(loader, profile, recipes, transitions,
+            QueueTransitions transitions = new QueueTransitions(recipes::get, fades,
+                    line -> ModuleLog.info("Mix probe: " + line));
+            ContextUpdater updater = new ContextUpdater(loader, profile, recipes, transitions, fades,
                     singleThread("mix-context"));
             installed.add(hook(loader, profile, QUEUE_SERVICE, false, updater.playerObserver()));
             installed.add(hook(loader, profile, PLAYER_STATE, false,
@@ -83,7 +86,7 @@ public final class MixProbeHooks {
             installed.add(hook(loader, profile, PLAY, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, PLAY_DIRECT, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe)));
-            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line), recipes);
+            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line), recipes, fades);
             PlaylistRefresh refresh = new PlaylistRefresh(loader, profile);
             installed.add(hook(loader, profile, OPEN_STREAM, false, refresh.openObserver()));
             installed.add(hook(loader, profile, STREAM_MESSAGE, false, refresh.messageObserver()));
@@ -201,9 +204,9 @@ public final class MixProbeHooks {
         });
     }
 
-    private static File recipesFile() {
+    private static File privateFile(String name) {
         Context app = AndroidAppHelper.currentApplication();
-        return app == null ? null : new File(app.getFilesDir(), RECIPES_FILE);
+        return app == null ? null : new File(app.getFilesDir(), name);
     }
 
     private static XC_MethodHook signalEditor(ClassLoader loader, ReflectionProfile profile,

@@ -9,6 +9,8 @@ import java.util.Set;
 
 /** Rebuilds the playlist that is playing from the player's state, and encodes a request to play it. */
 final class PlayingContext {
+    /** Playlists always go to the list engine, which ignores track metadata, so ours needs another address. */
+    static final String OWN = "spotify:internal:local-mix:";
     private static final String CONTEXT = "context";
     /** Describe the moment or the engine of playback, not the content. */
     private static final Set<String> MOMENTARY = Set.of("position", "track_player", "playback_speed", "provider",
@@ -62,7 +64,7 @@ final class PlayingContext {
         ByteArrayOutputStream context = new ByteArrayOutputStream();
         WireFormat.writeBytes(context, 1, page.toByteArray());
         writeEntries(context, 2, metadata);
-        WireFormat.writeText(context, 3, uri);
+        WireFormat.writeText(context, 3, own(uri));
 
         ByteArrayOutputStream track = new ByteArrayOutputStream();
         WireFormat.writeText(track, 3, start.uid());
@@ -89,6 +91,10 @@ final class PlayingContext {
         return request.toByteArray();
     }
 
+    static String own(String uri) {
+        return uri.startsWith(OWN) ? uri : OWN + uri.substring(uri.lastIndexOf(':') + 1);
+    }
+
     /** An {@code OptionalInt64} or {@code OptionalBoolean}. */
     private static byte[] number(long value) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -101,7 +107,7 @@ final class PlayingContext {
         if (metadata == null) return;
         metadata.forEach((key, value) -> {
             String name = String.valueOf(key);
-            if (MOMENTARY.contains(name) || name.startsWith("audio.") || value == null) return;
+            if (MOMENTARY.contains(name) || value == null) return;
             ByteArrayOutputStream entry = new ByteArrayOutputStream();
             WireFormat.writeText(entry, 1, name);
             WireFormat.writeText(entry, 2, String.valueOf(value));

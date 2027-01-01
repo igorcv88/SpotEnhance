@@ -20,6 +20,7 @@ final class QueueTransitions {
     private static final int MAX_FAILURES = 5;
 
     private final Function<String, String> recipes;
+    private final PreviewFades fades;
     private final Consumer<String> log;
     private String lastRequest;
     private String lastNote;
@@ -27,8 +28,9 @@ final class QueueTransitions {
     private int failures;
 
     /** @param recipes gives the kept transition of a playlist item, or null */
-    QueueTransitions(Function<String, String> recipes, Consumer<String> log) {
+    QueueTransitions(Function<String, String> recipes, PreviewFades fades, Consumer<String> log) {
         this.recipes = recipes;
+        this.fades = fades;
         this.log = log;
     }
 
@@ -55,7 +57,12 @@ final class QueueTransitions {
                 }
                 continue;
             }
-            if (!wanted.equals(present)) metadata(changes, i, first).put(LocalMixGate.RECIPE, wanted);
+            if (!wanted.equals(present)) {
+                Map<String, String> ending = fades.ending(first.uid());
+                metadata(changes, i, first).put(LocalMixGate.RECIPE, wanted);
+                metadata(changes, i, first).putAll(ending);
+                if (!ending.isEmpty()) metadata(changes, follower, second).putAll(fades.beginning(first.uid()));
+            }
             unmark(changes, i, first);
             unmark(changes, follower, second);
         }
@@ -73,7 +80,8 @@ final class QueueTransitions {
 
     /** True for a playlist with Mix switched on, outside the previews of the editor. */
     static boolean applies(String contextUri, Map<?, ?> contextMetadata, PlaybackLog.Track current) {
-        return contextUri != null && contextUri.startsWith(PLAYLIST) && !current.isPreview()
+        return contextUri != null
+                && (contextUri.startsWith(PLAYLIST) || contextUri.startsWith(PlayingContext.OWN)) && !current.isPreview()
                 && contextMetadata != null && "true".equals(String.valueOf(contextMetadata.get(MIX)));
     }
 

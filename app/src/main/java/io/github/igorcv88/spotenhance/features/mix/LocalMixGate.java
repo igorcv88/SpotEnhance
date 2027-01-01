@@ -26,12 +26,14 @@ final class LocalMixGate {
 
     private final Consumer<String> log;
     private final LocalRecipes recipes;
+    private final PreviewFades fades;
     private final Set<String> localItems = new HashSet<>();
     private final Set<String> logged = new HashSet<>();
 
-    LocalMixGate(Consumer<String> log, LocalRecipes recipes) {
+    LocalMixGate(Consumer<String> log, LocalRecipes recipes, PreviewFades fades) {
         this.log = log;
         this.recipes = recipes;
+        this.fades = fades;
     }
 
     /** Returns the metadata to use instead, or null to leave the item as it is. */
@@ -63,6 +65,9 @@ final class LocalMixGate {
             String recipe = local && payload != null ? WireFormat.text(payload, SAVED_RECIPE) : null;
             if (recipe != null && !recipe.isEmpty()) {
                 if (itemId == null) throw new IOException("no item id");
+                // Before the transition, which is what makes the player ask for them.
+                String[] pair = LocalTransition.tracksOf(recipe);
+                fades.keep(itemId, pair[0], pair[1]);
                 recipes.put(itemId, recipe);
                 log.accept("transition kept on the phone for item " + itemId);
             } else {

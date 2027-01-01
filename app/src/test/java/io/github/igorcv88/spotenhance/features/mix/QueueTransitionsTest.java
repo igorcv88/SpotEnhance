@@ -4,8 +4,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -21,7 +24,12 @@ public final class QueueTransitionsTest {
 
     private final Map<String, String> kept = new HashMap<>();
     private final List<String> log = new ArrayList<>();
-    private final QueueTransitions transitions = new QueueTransitions(kept::get, log::add);
+    private File fadesFile;
+    private final PreviewFades fades = new PreviewFades(new LocalRecipes(() -> fadesFile), line -> { });
+    private final QueueTransitions transitions = new QueueTransitions(kept::get, fades, log::add);
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
 
     private static String recipe(String first, String second) {
         return Base64.getEncoder().encodeToString((first + "|" + second).getBytes(StandardCharsets.UTF_8));
@@ -99,5 +107,19 @@ public final class QueueTransitionsTest {
         transitions.reportStart(current);
         transitions.reportStart(current);
         assertEquals(List.of("playlist now plays a kept=true delivered=true fades=0"), log);
+    }
+
+    @Test
+    public void bringsTheValuesOfThePreviewAlong() {
+        fadesFile = new File(folder.getRoot(), "fades.properties");
+        Map<String, String> out = Map.of("audio.fade_out_duration", "1");
+        Map<String, String> in = Map.of("audio.fade_in_duration", "2");
+        fades.onPreview(List.of(new PlaybackLog.Track(A, "a", "automix/preview", out),
+                new PlaybackLog.Track(LOCAL, "l", "automix/preview", in)));
+        fades.keep("a", A, LOCAL);
+        kept.put("a", recipe(A, LOCAL));
+        assertEquals(Map.of(
+                1, Map.of("x", "y", LocalMixGate.RECIPE, kept.get("a"), "audio.fade_out_duration", "1"),
+                2, Map.of("k", "v", "audio.fade_in_duration", "2")), transitions.plan("p", playlist()));
     }
 }

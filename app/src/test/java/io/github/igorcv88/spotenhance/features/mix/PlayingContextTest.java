@@ -59,8 +59,14 @@ public final class PlayingContextTest {
         assertEquals(List.of(
                 ".1.1.1.1.1=spotify:track:a", ".1.1.1.1.2=a", ".1.1.1.1.3.1=title", ".1.1.1.1.3.2=a",
                 ".1.1.1.1.1=spotify:track:b", ".1.1.1.1.2=b", ".1.1.1.1.3.1=new", ".1.1.1.1.3.2=value",
-                ".1.1.2.1=mix", ".1.1.2.2=true", ".1.1.3=spotify:playlist:p",
+                ".1.1.2.1=mix", ".1.1.2.2=true", ".1.1.3=spotify:internal:local-mix:p",
                 ".1.2.3.3=b", ".1.2.3.4=spotify:track:b", ".1.2.4=\b\u0005",
                 ".1.2.7.1=\b\0", ".1.2.7.2=\b\u0001", ".1.3.1=playlist", ".1.3.2=1", ".1.3.3=view"), found);
+    }
+
+    @Test
+    public void ourAddressStaysTheSame() {
+        assertEquals("spotify:internal:local-mix:p", PlayingContext.own("spotify:playlist:p"));
+        assertEquals("spotify:internal:local-mix:p", PlayingContext.own("spotify:internal:local-mix:p"));
     }
 }

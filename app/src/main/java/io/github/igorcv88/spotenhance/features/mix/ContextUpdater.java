@@ -27,6 +27,7 @@ final class ContextUpdater {
 
     private final LocalRecipes recipes;
     private final QueueTransitions transitions;
+    private final PreviewFades fades;
     private final Executor executor;
     private final Method uri;
     private final Method uid;
@@ -58,9 +59,10 @@ final class ContextUpdater {
     private String examined;
 
     ContextUpdater(ClassLoader loader, ReflectionProfile profile, LocalRecipes recipes, QueueTransitions transitions,
-            Executor executor) throws ReflectiveOperationException {
+            PreviewFades fades, Executor executor) throws ReflectiveOperationException {
         this.recipes = recipes;
         this.transitions = transitions;
+        this.fades = fades;
         this.executor = executor;
         uri = method(profile, "mix.trackUri", loader);
         uid = method(profile, "artwork.trackUid", loader);
@@ -108,6 +110,13 @@ final class ContextUpdater {
     }
 
     void onState(Object state, Object current) throws ReflectiveOperationException {
+        if (describe(current).isPreview()) {
+            List<PlaybackLog.Track> previewed = new ArrayList<>(List.of(describe(current)));
+            List<?> upcoming = (List<?>) next.invoke(state);
+            previewed.addAll(describeAll(upcoming.subList(0, Math.min(2, upcoming.size()))));
+            fades.onPreview(previewed);
+            return;
+        }
         if (channel == null || recipes.isEmpty()) return;
         // A paused track must not start to sound because of this.
         if (!Boolean.TRUE.equals(playing.invoke(state)) || Boolean.TRUE.equals(paused.invoke(state))) return;

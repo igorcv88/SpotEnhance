@@ -38,7 +38,8 @@ public final class LocalMixGateTest {
     public void setUp() {
         file = new File(folder.getRoot(), "recipes");
         recipes = new LocalRecipes(() -> file);
-        gate = new LocalMixGate(log::add, recipes);
+        gate = new LocalMixGate(log::add, recipes,
+                new PreviewFades(new LocalRecipes(() -> null), line -> { }));
     }
 
     @Test
