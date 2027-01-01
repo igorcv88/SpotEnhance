@@ -5,9 +5,11 @@ import static org.junit.Assert.assertNull;
 
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class PlayingContextTest {
     private static PlaybackLog.Track track(String uid, String provider) {
@@ -36,33 +38,29 @@ public final class PlayingContextTest {
         assertNull(PlayingContext.order(track("a", "context"), List.of(track("q", "queue")), tracks(), 2));
     }
 
+    /** Lists every text or message of an encoded request by its path. */
+    private static void walk(byte[] message, String path, Set<String> messages, List<String> found) {
+        WireFormat.rewrite(message, (field, value) -> {
+            String here = path + "." + field;
+            if (messages.contains(here)) walk(value, here, messages, found);
+            else found.add(here + "=" + new String(value, StandardCharsets.UTF_8));
+            return value;
+        });
+    }
+
     @Test
-    public void encodesTheWholeListWithTheNewMetadata() {
-        byte[] request = PlayingContext.update("session", "spotify:playlist:p", "context://p", Map.of("mix", "true"),
+    public void playsTheSamePlaylistFromTheSamePlace() {
+        PlayingContext.Start start = new PlayingContext.Start("b", "spotify:track:b", 5, true, "playlist", "1", "view");
+        byte[] request = PlayingContext.play(start, "spotify:playlist:p", Map.of("mix", "true", "player.arch", "list"),
                 tracks("a", "b"), Map.of(1, Map.of("new", "value")));
         List<String> found = new ArrayList<>();
-        WireFormat.rewrite(request, (field, context) -> {
-            if (field == 1) found.add(new String(context));
-            if (field == 2) {
-                found.add(WireFormat.text(context, 3) + " " + WireFormat.text(context, 4));
-                WireFormat.rewrite(context, (part, page) -> {
-                    if (part == 2) found.add(WireFormat.text(page, 1) + "=" + WireFormat.text(page, 2));
-                    if (part == 1) {
-                        WireFormat.rewrite(page, (number, track) -> {
-                            found.add(WireFormat.text(track, 1) + " " + WireFormat.text(track, 2));
-                            WireFormat.rewrite(track, (kind, entry) -> {
-                                if (kind == 3) found.add(WireFormat.text(entry, 1) + "=" + WireFormat.text(entry, 2));
-                                return entry;
-                            });
-                            return track;
-                        });
-                    }
-                    return page;
-                });
-            }
-            return context;
-        });
-        assertEquals(List.of("session", "spotify:playlist:p context://p", "spotify:track:a a", "title=a",
-                "spotify:track:b b", "new=value", "mix=true"), found);
+        walk(request, "", Set.of(".1", ".1.1", ".1.1.1", ".1.1.1.1", ".1.1.1.1.3", ".1.1.2", ".1.2", ".1.2.3",
+                ".1.2.7", ".1.3"), found);
+        assertEquals(List.of(
+                ".1.1.1.1.1=spotify:track:a", ".1.1.1.1.2=a", ".1.1.1.1.3.1=title", ".1.1.1.1.3.2=a",
+                ".1.1.1.1.1=spotify:track:b", ".1.1.1.1.2=b", ".1.1.1.1.3.1=new", ".1.1.1.1.3.2=value",
+                ".1.1.2.1=mix", ".1.1.2.2=true", ".1.1.3=spotify:playlist:p",
+                ".1.2.3.3=b", ".1.2.3.4=spotify:track:b", ".1.2.4=\b\u0005",
+                ".1.2.7.1=\b\0", ".1.2.7.2=\b\u0001", ".1.3.1=playlist", ".1.3.2=1", ".1.3.3=view"), found);
     }
 }

@@ -34,11 +34,11 @@ final class QueueTransitions {
 
     /**
      * Returns the new metadata by position in the list, empty when the playlist must stay as it is. The same
-     * change is asked for only once per track that starts, so a player that drops it is not asked forever.
+     * change is asked for again only after it had arrived, so a player that drops it is not asked forever.
      *
      * @param tracks the whole playlist in its order; the first track follows the last one when it repeats
      */
-    synchronized Map<Integer, Map<Object, Object>> plan(String currentUid, List<PlaybackLog.Track> tracks) {
+    synchronized Map<Integer, Map<Object, Object>> plan(String contextUri, List<PlaybackLog.Track> tracks) {
         if (failures >= MAX_FAILURES) return Map.of();
         Map<Integer, Map<Object, Object>> changes = new TreeMap<>();
         int count = tracks.size();
@@ -59,8 +59,11 @@ final class QueueTransitions {
             unmark(changes, i, first);
             unmark(changes, follower, second);
         }
-        if (changes.isEmpty()) return changes;
-        StringBuilder request = new StringBuilder().append(currentUid);
+        if (changes.isEmpty()) {
+            lastRequest = null;
+            return changes;
+        }
+        StringBuilder request = new StringBuilder().append(contextUri);
         changes.forEach((index, metadata) -> request.append(' ').append(tracks.get(index).uid()).append('=')
                 .append(metadata.get(LocalMixGate.RECIPE)));
         if (request.toString().equals(lastRequest)) return Map.of();

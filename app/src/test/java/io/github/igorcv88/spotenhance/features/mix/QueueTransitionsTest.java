@@ -50,15 +50,18 @@ public final class QueueTransitionsTest {
     }
 
     @Test
-    public void asksOncePerTrackUntilSomethingFails() {
+    public void asksAgainOnlyAfterItArrivedOrFailed() {
         kept.put("a", recipe(A, LOCAL));
-        assertFalse(transitions.plan("b", playlist()).isEmpty());
-        assertTrue(transitions.plan("b", playlist()).isEmpty());
-        assertFalse(transitions.plan("a", playlist()).isEmpty());
+        assertFalse(transitions.plan("p", playlist()).isEmpty());
+        assertTrue(transitions.plan("p", playlist()).isEmpty());
+        List<PlaybackLog.Track> delivered = List.of(track(B, "b", Map.of()),
+                track(A, "a", Map.of(LocalMixGate.RECIPE, kept.get("a"))), track(LOCAL, "l", Map.of()));
+        assertTrue(transitions.plan("p", delivered).isEmpty());
+        assertFalse(transitions.plan("p", playlist()).isEmpty());
         transitions.failed();
-        assertFalse(transitions.plan("a", playlist()).isEmpty());
+        assertFalse(transitions.plan("p", playlist()).isEmpty());
         for (int i = 0; i < 5; i++) transitions.failed();
-        assertTrue(transitions.plan("a", playlist()).isEmpty());
+        assertTrue(transitions.plan("p", playlist()).isEmpty());
     }
 
     @Test

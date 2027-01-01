@@ -106,10 +106,14 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putMethod(m, "mix.subscribeSingle",
                 "Lio/reactivex/rxjava3/core/Single;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
         putMethod(m, "mix.previousTracks", "Lcom/spotify/player/model/PlayerState;->prevTracks()Lp/b6c0;");
-        putMethod(m, "mix.contextUrl", "Lcom/spotify/player/model/PlayerState;->contextUrl()Ljava/lang/String;");
-        putMethod(m, "mix.sessionId", "Lcom/spotify/player/model/PlayerState;->sessionId()Ljava/lang/String;");
         putMethod(m, "mix.playerOptions", "Lcom/spotify/player/model/PlayerState;->options()Lcom/spotify/player/model/PlayerOptions;");
         putMethod(m, "mix.shuffling", "Lcom/spotify/player/model/PlayerOptions;->shufflingContext()Z");
+        putMethod(m, "mix.repeating", "Lcom/spotify/player/model/PlayerOptions;->repeatingContext()Z");
+        putMethod(m, "mix.position", "Lcom/spotify/player/model/PlayerState;->position(J)Lp/uyw0;");
+        putMethod(m, "mix.playOrigin", "Lcom/spotify/player/model/PlayerState;->playOrigin()Lcom/spotify/player/model/PlayOrigin;");
+        putMethod(m, "mix.originFeature", "Lcom/spotify/player/model/PlayOrigin;->featureIdentifier()Ljava/lang/String;");
+        putMethod(m, "mix.originVersion", "Lcom/spotify/player/model/PlayOrigin;->featureVersion()Ljava/lang/String;");
+        putMethod(m, "mix.originView", "Lcom/spotify/player/model/PlayOrigin;->viewUri()Ljava/lang/String;");
         putMethod(m, "mix.callSingle",
                 "Lcom/spotify/esperanto/esperanto/Transport;->callSingle(Ljava/lang/String;Ljava/lang/String;[B)Lio/reactivex/rxjava3/core/Single;");
         putMethod(m, "mix.openStream",
