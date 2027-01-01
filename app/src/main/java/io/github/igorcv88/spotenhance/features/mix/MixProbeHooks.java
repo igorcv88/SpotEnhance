@@ -44,7 +44,10 @@ public final class MixProbeHooks {
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
+    private static final int ITEM_PERMISSIONS = 5;
     private static final int ITEM_METADATA = 6;
+    /** Spotify's own value for "Ready". */
+    private static final int PERMISSION_READY = 1;
     private static final String RECIPES_FILE = "spotenhance-mix.properties";
     private static final String SURFACE = "mixprobe";
 
@@ -73,7 +76,7 @@ public final class MixProbeHooks {
             // The save guard goes first: the editor must never open for a local pair without it.
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
             installed.add(hook(loader, profile, VERIFY_SAVE, true, saveVerifier(loader, profile, gate)));
-            installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
+            installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(loader, profile, gate)));
             LocalAnalyses analyses = new LocalAnalyses(
                     uri -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri),
                     Executors.newSingleThreadExecutor(task -> {
@@ -377,7 +380,10 @@ public final class MixProbeHooks {
         };
     }
 
-    private static XC_MethodHook itemUnlocker(LocalMixGate gate) {
+    private static XC_MethodHook itemUnlocker(ClassLoader loader, ReflectionProfile profile, LocalMixGate gate)
+            throws ReflectiveOperationException {
+        Constructor<?> permission = (Constructor<?>) profile.resolveMethod("mix.itemPermission", loader);
+        Field name = profile.resolveField("mix.permissionName", loader);
         return new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -385,8 +391,27 @@ public final class MixProbeHooks {
                     Map<?, ?> unlocked = gate.unlock((String) param.args[ITEM_ID], (String) param.args[ITEM_URI],
                             (Map<?, ?>) param.args[ITEM_METADATA]);
                     if (unlocked != null) param.args[ITEM_METADATA] = unlocked;
+                    List<?> permissions = gate.permitSaving((String) param.args[ITEM_URI],
+                            (List<?>) param.args[ITEM_PERMISSIONS], this::nameOf, this::savePermission);
+                    if (permissions != null) param.args[ITEM_PERMISSIONS] = permissions;
                 } catch (Throwable failure) {
                     ModuleLog.error("Mix probe: playlist item left unchanged", failure);
+                }
+            }
+
+            private String nameOf(Object present) {
+                try {
+                    return (String) name.get(present);
+                } catch (IllegalAccessException failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }
+
+            private Object savePermission() {
+                try {
+                    return permission.newInstance(PERMISSION_READY, LocalMixGate.SAVE_SIGNAL, new byte[0]);
+                } catch (ReflectiveOperationException failure) {
+                    throw new IllegalStateException(failure);
                 }
             }
         };

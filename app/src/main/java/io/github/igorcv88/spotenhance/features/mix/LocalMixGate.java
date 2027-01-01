@@ -1,12 +1,16 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Lets the Mix editor open for pairs with a local track, and keeps their transitions on the phone instead
@@ -71,6 +75,21 @@ final class LocalMixGate {
             return local ? Save.FAILED : Save.PASS_ON;
         }
         return local ? Save.KEPT : Save.PASS_ON;
+    }
+
+    /**
+     * The playlist does not let local items start a transition, which locks the save button. Their
+     * transitions never reach the playlist, so its permission is not needed.
+     *
+     * @return the permissions to use instead, or null to leave them as they are
+     */
+    synchronized List<Object> permitSaving(String uri, List<?> permissions, Function<Object, String> name,
+            Supplier<Object> permission) {
+        if (!LocalUris.isLocal(uri) || permissions == null) return null;
+        for (Object present : permissions) if (SAVE_SIGNAL.equals(name.apply(present))) return null;
+        List<Object> extended = new ArrayList<>(permissions);
+        extended.add(permission.get());
+        return extended;
     }
 
     /** True when the transition of this item is ours, so it will never show up in the official playlist. */

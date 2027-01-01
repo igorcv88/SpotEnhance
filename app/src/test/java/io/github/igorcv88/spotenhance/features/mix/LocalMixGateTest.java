@@ -104,6 +104,15 @@ public final class LocalMixGateTest {
     }
 
     @Test
+    public void letsLocalItemsStartATransition() {
+        assertEquals(List.of("other", "set-transition"),
+                gate.permitSaving(LOCAL, List.of("other"), String::valueOf, () -> "set-transition"));
+        assertNull(gate.permitSaving(LOCAL, List.of("set-transition"), String::valueOf, () -> "x"));
+        assertNull("catalog items keep what the playlist allows",
+                gate.permitSaving(TRACK, List.of(), String::valueOf, () -> "x"));
+    }
+
+    @Test
     public void reportsAFailedSaveInsteadOfWritingToThePlaylist() {
         file = new File(folder.getRoot(), "missing/recipes");
         assertEquals(Save.FAILED, gate.save("set-transition", "row2", saving(recipe(LOCAL))));

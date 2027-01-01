@@ -102,6 +102,7 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lio/reactivex/rxjava3/core/Observable;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
         putMethod(m, "mix.dispose", "Lio/reactivex/rxjava3/disposables/Disposable;->dispose()V");
         putMethod(m, "mix.readAnswer", "Lp/im40;->a(Ljava/lang/Class;Ljava/lang/String;)Lp/hm40;");
+        putMethod(m, "mix.itemPermission", "Lp/fng1;-><init>(ILjava/lang/String;[B)V");
         putMethod(m, "mix.verifySave",
                 "Lp/xkl1;->Q(Ljava/lang/String;Ljava/lang/String;Lp/uxo;)Ljava/lang/Object;");
         putMethod(m, "mix.play",
@@ -142,6 +143,7 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putField(f, "mix.waveformLow", "p.n3n1", "c", "java.util.ArrayList", false);
         putField(f, "mix.waveformMid", "p.n3n1", "d", "java.util.ArrayList", false);
         putField(f, "mix.waveformValue", "p.urp1", "a", "byte", false);
+        putField(f, "mix.permissionName", "p.fng1", "a", "java.lang.String", false);
         putField(f, "mix.unit", "p.vbq1", "a", "p.vbq1", true);
         putField(f, "mix.signalId",
                 "com.spotify.player.esperanto.proto.EsSignalRequest$SignalRequest", "b", "java.lang.String", false);
