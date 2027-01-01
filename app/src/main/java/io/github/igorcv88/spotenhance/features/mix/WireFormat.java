@@ -117,6 +117,16 @@ final class WireFormat {
         out.writeBytes(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(value).array());
     }
 
+    static void writeBytes(ByteArrayOutputStream out, int field, byte[] value) {
+        writeVarint(out, (long) field << 3 | 2);
+        writeVarint(out, value.length);
+        out.writeBytes(value);
+    }
+
+    static void writeText(ByteArrayOutputStream out, int field, String value) {
+        if (value != null) writeBytes(out, field, value.getBytes(StandardCharsets.UTF_8));
+    }
+
     static void writeVarint(ByteArrayOutputStream out, long value) {
         while ((value & ~0x7fL) != 0) {
             out.write((int) (value & 0x7f | 0x80));

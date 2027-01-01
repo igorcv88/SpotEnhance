@@ -103,18 +103,17 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putMethod(m, "mix.dispose", "Lio/reactivex/rxjava3/disposables/Disposable;->dispose()V");
         putMethod(m, "mix.readAnswer", "Lp/im40;->a(Ljava/lang/Class;Ljava/lang/String;)Lp/hm40;");
         putMethod(m, "mix.queueService", "Lp/lf30;-><init>(Lp/xto;Lp/bvj0;)V");
-        putMethod(m, "mix.setQueue",
-                "Lp/lf30;->b(Lcom/spotify/player/model/command/SetQueueCommand;)Lio/reactivex/rxjava3/core/Single;");
-        putMethod(m, "mix.setQueueCommand",
-                "Lcom/spotify/player/model/command/SetQueueCommand;->create(Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Lcom/spotify/player/model/command/SetQueueCommand;");
-        putMethod(m, "mix.commandSucceeded", "Lp/e5j;->d()Z");
         putMethod(m, "mix.subscribeSingle",
                 "Lio/reactivex/rxjava3/core/Single;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
         putMethod(m, "mix.previousTracks", "Lcom/spotify/player/model/PlayerState;->prevTracks()Lp/b6c0;");
-        putMethod(m, "mix.trackToBuilder", "Lcom/spotify/player/model/ContextTrack;->toBuilder()Lcom/spotify/player/model/ContextTrack$Builder;");
-        putMethod(m, "mix.trackSetMetadata",
-                "Lcom/spotify/player/model/ContextTrack$Builder;->metadata(Ljava/util/Map;)Lcom/spotify/player/model/ContextTrack$Builder;");
-        putMethod(m, "mix.trackBuild", "Lcom/spotify/player/model/ContextTrack$Builder;->build()Lcom/spotify/player/model/ContextTrack;");
+        putMethod(m, "mix.contextUrl", "Lcom/spotify/player/model/PlayerState;->contextUrl()Ljava/lang/String;");
+        putMethod(m, "mix.sessionId", "Lcom/spotify/player/model/PlayerState;->sessionId()Ljava/lang/String;");
+        putMethod(m, "mix.playerOptions", "Lcom/spotify/player/model/PlayerState;->options()Lcom/spotify/player/model/PlayerOptions;");
+        putMethod(m, "mix.shuffling", "Lcom/spotify/player/model/PlayerOptions;->shufflingContext()Z");
+        putMethod(m, "mix.contextIndex", "Lcom/spotify/player/model/PlayerState;->index()Lp/uyw0;");
+        putMethod(m, "mix.indexTrack", "Lcom/spotify/player/model/ContextIndex;->track()J");
+        putMethod(m, "mix.callSingle",
+                "Lcom/spotify/esperanto/esperanto/Transport;->callSingle(Ljava/lang/String;Ljava/lang/String;[B)Lio/reactivex/rxjava3/core/Single;");
         putMethod(m, "mix.openStream",
                 "Lcom/spotify/esperanto/esperantoimpl/NativeCoroutineTransport$callStream$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;");
         putMethod(m, "mix.streamMessage",
@@ -166,6 +165,9 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putField(f, "mix.waveformLow", "p.n3n1", "c", "java.util.ArrayList", false);
         putField(f, "mix.waveformMid", "p.n3n1", "d", "java.util.ArrayList", false);
         putField(f, "mix.waveformValue", "p.urp1", "a", "byte", false);
+        putField(f, "mix.wrappedPlayer", "p.yf30", "b", "p.yto", false);
+        putField(f, "mix.playerTransport",
+                "com.spotify.esperanto.esperanto.ClientBase", "transport", "com.spotify.esperanto.esperanto.Transport", false);
         putField(f, "mix.streamService", "com.spotify.esperanto.esperantoimpl.NativeCoroutineTransport$callStream$1", "$service", "java.lang.String", false);
         putField(f, "mix.streamMethod", "com.spotify.esperanto.esperantoimpl.NativeCoroutineTransport$callStream$1", "$method", "java.lang.String", false);
         putField(f, "mix.streamScope", "com.spotify.esperanto.esperantoimpl.NativeCoroutineTransport$callStream$1", "L$0", "java.lang.Object", false);

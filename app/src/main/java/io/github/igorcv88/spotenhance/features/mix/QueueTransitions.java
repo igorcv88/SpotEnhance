@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * Decides which queued tracks need a transition that is kept on the phone. Spotify plays a transition when
+ * Decides which tracks of the playing playlist need a transition that is kept on the phone. Spotify plays a transition when
  * the first track of the pair carries it, and skips tracks that are marked as not mixable.
  */
 final class QueueTransitions {
@@ -33,44 +33,45 @@ final class QueueTransitions {
     }
 
     /**
-     * Returns the new metadata by position in the list, empty when the queue must stay as it is. The same
-     * change is asked for only once, so a player that drops it is not asked forever.
+     * Returns the new metadata by position in the list, empty when the playlist must stay as it is. The same
+     * change is asked for only once per track that starts, so a player that drops it is not asked forever.
      *
-     * @param tracks the current track, which can no longer be changed, followed by the next ones
+     * @param tracks the whole playlist in its order; the first track follows the last one when it repeats
      */
-    synchronized Map<Integer, Map<Object, Object>> plan(String contextUri, Map<?, ?> contextMetadata,
-            List<PlaybackLog.Track> tracks) {
-        if (failures >= MAX_FAILURES || contextUri == null || !contextUri.startsWith(PLAYLIST)
-                || tracks.get(0).isPreview() || contextMetadata == null || !"true".equals(String.valueOf(contextMetadata.get(MIX)))) return Map.of();
-        reportStart(tracks.get(0));
+    synchronized Map<Integer, Map<Object, Object>> plan(String currentUid, List<PlaybackLog.Track> tracks) {
+        if (failures >= MAX_FAILURES) return Map.of();
         Map<Integer, Map<Object, Object>> changes = new TreeMap<>();
-        for (int i = 0; i + 1 < tracks.size(); i++) {
+        int count = tracks.size();
+        for (int i = 0; i < count && count > 1; i++) {
+            int follower = (i + 1) % count;
             PlaybackLog.Track first = tracks.get(i);
-            PlaybackLog.Track second = tracks.get(i + 1);
+            PlaybackLog.Track second = tracks.get(follower);
             String wanted = keptFor(first, second);
             Object present = first.metadata() == null ? null : first.metadata().get(LocalMixGate.RECIPE);
             if (wanted == null) {
-                // Ours from an earlier order of the queue; official transitions never name a local track.
-                if (i > 0 && present != null && namesLocal(String.valueOf(present))) {
+                // Ours from an earlier order; official transitions never name a local track.
+                if (present != null && namesLocal(String.valueOf(present))) {
                     metadata(changes, i, first).remove(LocalMixGate.RECIPE);
                 }
                 continue;
             }
-            if (i == 0) {
-                if (!wanted.equals(present)) note("transition of the current track " + first.uid() + " came too late");
-            } else {
-                if (!wanted.equals(present)) metadata(changes, i, first).put(LocalMixGate.RECIPE, wanted);
-                unmark(changes, i, first);
-            }
-            unmark(changes, i + 1, second);
+            if (!wanted.equals(present)) metadata(changes, i, first).put(LocalMixGate.RECIPE, wanted);
+            unmark(changes, i, first);
+            unmark(changes, follower, second);
         }
         if (changes.isEmpty()) return changes;
-        StringBuilder request = new StringBuilder(contextUri).append(' ').append(tracks.get(0).uid());
+        StringBuilder request = new StringBuilder().append(currentUid);
         changes.forEach((index, metadata) -> request.append(' ').append(tracks.get(index).uid()).append('=')
                 .append(metadata.get(LocalMixGate.RECIPE)));
         if (request.toString().equals(lastRequest)) return Map.of();
         lastRequest = request.toString();
         return changes;
+    }
+
+    /** True for a playlist with Mix switched on, outside the previews of the editor. */
+    static boolean applies(String contextUri, Map<?, ?> contextMetadata, PlaybackLog.Track current) {
+        return contextUri != null && contextUri.startsWith(PLAYLIST) && !current.isPreview()
+                && contextMetadata != null && "true".equals(String.valueOf(contextMetadata.get(MIX)));
     }
 
     /** Lets the next state try again, a limited number of times. */
@@ -84,7 +85,7 @@ final class QueueTransitions {
     }
 
     /** Shows whether a kept transition reached the player together with its track. */
-    private void reportStart(PlaybackLog.Track track) {
+    synchronized void reportStart(PlaybackLog.Track track) {
         if (track.uid() == null || track.uid().equals(current)) return;
         current = track.uid();
         Map<?, ?> metadata = track.metadata() == null ? Map.of() : track.metadata();
@@ -128,7 +129,7 @@ final class QueueTransitions {
         }
     }
 
-    private void note(String line) {
+    synchronized void note(String line) {
         if (line.equals(lastNote)) return;
         lastNote = line;
         log.accept(line);

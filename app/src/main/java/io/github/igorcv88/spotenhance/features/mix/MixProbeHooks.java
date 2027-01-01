@@ -75,10 +75,11 @@ public final class MixProbeHooks {
             LocalRecipes recipes = new LocalRecipes(MixProbeHooks::recipesFile);
             QueueTransitions transitions = new QueueTransitions(recipes::get,
                     line -> ModuleLog.info("Mix probe: " + line));
-            QueueUpdater queue = new QueueUpdater(loader, profile, transitions, singleThread("mix-queue"));
-            installed.add(hook(loader, profile, QUEUE_SERVICE, false, queue.serviceObserver()));
+            ContextUpdater updater = new ContextUpdater(loader, profile, recipes, transitions,
+                    singleThread("mix-context"));
+            installed.add(hook(loader, profile, QUEUE_SERVICE, false, updater.playerObserver()));
             installed.add(hook(loader, profile, PLAYER_STATE, false,
-                    stateObserver(loader, profile, probe, playback, recipes, transitions, queue)));
+                    stateObserver(loader, profile, probe, playback, updater)));
             installed.add(hook(loader, profile, PLAY, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, PLAY_DIRECT, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe)));
@@ -122,8 +123,7 @@ public final class MixProbeHooks {
     }
 
     private static XC_MethodHook stateObserver(ClassLoader loader, ReflectionProfile profile,
-            MixPreviewProbe probe, PlaybackLog playbackLog, LocalRecipes recipes, QueueTransitions transitions,
-            QueueUpdater queue) throws ReflectiveOperationException {
+            MixPreviewProbe probe, PlaybackLog playbackLog, ContextUpdater updater) throws ReflectiveOperationException {
         Method uid = method(profile, "artwork.trackUid", loader);
         Method provider = method(profile, "mix.trackProvider", loader);
         Method next = method(profile, "mix.nextTracks", loader);
@@ -140,7 +140,6 @@ public final class MixProbeHooks {
         Method buffering = method(profile, "mix.isBuffering", loader);
         return new XC_MethodHook() {
             private boolean failed;
-            private String examined;
 
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
@@ -162,30 +161,12 @@ public final class MixProbeHooks {
                     }
                     playbackLog.onState((String) context.invoke(state), (Map<?, ?>) contextMetadata.invoke(state),
                             (String) revision.invoke(state), upcoming.size(), shown);
-                    updateQueue(state, current, upcoming);
+                    updater.onState(state, current);
                 } catch (Throwable unreadable) {
                     // States are frequent; one line is enough to explain a silent probe.
                     if (!failed) ModuleLog.error("Mix probe: player state unreadable", unreadable);
                     failed = true;
                 }
-            }
-
-            private void updateQueue(Object state, Object current, List<?> upcoming)
-                    throws ReflectiveOperationException {
-                if (upcoming.isEmpty() || !queue.ready() || recipes.isEmpty()) return;
-                // Most states only move the position; the queue needs a look when something in it changed.
-                String position = context.invoke(state) + " " + revision.invoke(state) + " " + uid.invoke(current)
-                        + " " + recipes.version();
-                synchronized (this) {
-                    if (position.equals(examined)) return;
-                    examined = position;
-                }
-                List<PlaybackLog.Track> tracks = new ArrayList<>();
-                tracks.add(describe(current));
-                for (Object item : upcoming) tracks.add(describe(item));
-                Map<Integer, Map<Object, Object>> changes = transitions.plan((String) context.invoke(state),
-                        (Map<?, ?>) contextMetadata.invoke(state), tracks);
-                if (!changes.isEmpty()) queue.send(state, (String) revision.invoke(state), upcoming, changes);
             }
 
             private PlaybackLog.Track describe(Object item) throws ReflectiveOperationException {
