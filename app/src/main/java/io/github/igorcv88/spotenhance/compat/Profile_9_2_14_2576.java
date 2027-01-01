@@ -75,6 +75,7 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putMethod(m, "mix.parseMessage",
                 "Lcom/google/protobuf/f;->parseFrom(Lcom/google/protobuf/f;[B)Lcom/google/protobuf/f;");
         putMethod(m, "mix.trackData", "Lp/km40;->d(Ljava/lang/String;Lp/zl40;)Lp/hm40;");
+        putMethod(m, "mix.trackDataReader", "Lp/ol40;->accept(Ljava/lang/Object;)V");
         putMethod(m, "mix.trackDataType", "Lp/zl40;->type()Ljava/lang/Class;");
         putMethod(m, "mix.trackDataResult", "Lp/hm40;-><init>(Ljava/lang/String;Lp/np40;Lp/gm40;)V");
         putMethod(m, "mix.trackDataStatus", "Lp/gm40;-><init>(ZLp/fm40;)V");

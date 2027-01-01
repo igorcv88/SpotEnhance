@@ -32,6 +32,8 @@ public final class MixHookAllowlist {
                     false),
             Map.entry("Lp/pl40;-><init>(Lp/cl40;ZLjava/lang/String;Lp/br70;Lp/y620;Lp/y620;Ljava/util/Map;)V",
                     false),
+            Map.entry("Lp/ol40;->accept(Ljava/lang/Object;)V",
+                    false),
             Map.entry("Lp/km40;->d(Ljava/lang/String;Lp/zl40;)Lp/hm40;",
                     true),
             Map.entry("Lcom/spotify/player/model/AutoValue_PlayerState$Builder;->build()Lcom/spotify/player/model/PlayerState;",

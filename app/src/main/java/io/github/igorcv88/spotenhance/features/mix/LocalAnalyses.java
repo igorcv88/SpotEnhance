@@ -25,8 +25,15 @@ final class LocalAnalyses {
     private final Executor executor;
     private final Consumer<String> log;
     private final AnalysisStore store;
+    private final Consumer<String> ready;
 
     LocalAnalyses(Analyzer analyzer, AnalysisStore store, Executor executor, Consumer<String> log) {
+        this(analyzer, store, executor, log, uri -> {});
+    }
+
+    /** @param ready told about each track whose work is over, also when it failed */
+    LocalAnalyses(Analyzer analyzer, AnalysisStore store, Executor executor, Consumer<String> log, Consumer<String> ready) {
+        this.ready = ready;
         this.store = store;
         this.analyzer = analyzer;
         this.executor = executor;
@@ -34,8 +41,19 @@ final class LocalAnalyses {
     }
 
     void start(String uri) {
-        FutureTask<TrackAnalysis> task = new FutureTask<>(() -> analyze(uri));
+        FutureTask<TrackAnalysis> task = new FutureTask<>(() -> analyze(uri)) {
+            @Override
+            protected void done() {
+                ready.accept(uri);
+            }
+        };
         if (tasks.putIfAbsent(uri, task) == null) executor.execute(task);
+    }
+
+    /** True while a started track has no result yet. */
+    boolean isPending(String uri) {
+        FutureTask<TrackAnalysis> task = tasks.get(uri);
+        return task != null && !task.isDone();
     }
 
     /** Starts every local track that an encoded request names. */

@@ -35,6 +35,7 @@ public final class MixProbeHooks {
     public static final String ITEM_SIGNAL = "mix.itemSignal";
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
+    public static final String TRACK_DATA_READER = "mix.trackDataReader";
     public static final String TRACK_DATA_SOURCE = "mix.trackDataSource";
     public static final String QUEUE_SERVICE = "mix.queueService";
     public static final String OPEN_STREAM = "mix.openStream";
@@ -46,8 +47,9 @@ public final class MixProbeHooks {
     public static final String PAGE_FAILED = "mix.pageFailed";
     /** What Spotify's own parser uses when the mode is not given; 0 is invalid and crashes it. */
     private static final int KEY_MODE_UNKNOWN = 3;
-    private static final long ANALYSIS_WAIT_MS = 15_000;
     private static final long BEATS_WAIT_MS = 2500;
+    /** The only thread of Spotify's core: while it waits, nothing in the app loads. */
+    private static final String CORE_THREAD = "Core Thread";
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
@@ -91,9 +93,14 @@ public final class MixProbeHooks {
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate, refresh)));
             installed.add(hook(loader, profile, VERIFY_SAVE, true, saveVerifier(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(loader, profile, gate)));
+            Method reader = method(profile, TRACK_DATA_READER, loader);
+            ScheduledExecutorService worker = singleThread("mix-analysis");
+            LateAnswers late = new LateAnswers(reader::invoke, singleThread("mix-answers"),
+                    line -> ModuleLog.info("Mix probe: " + line));
             LocalAnalyses analyses = new LocalAnalyses(
                     uri -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri),
-                    new AnalysisStore(() -> privateFile("spotenhance-mix-analyses")), singleThread("mix-analysis"), line -> ModuleLog.info("Mix probe: " + line));
+                    new AnalysisStore(() -> privateFile("spotenhance-mix-analyses")), worker,
+                    line -> ModuleLog.info("Mix probe: " + line), late::ready);
             CatalogBeats catalog = new CatalogBeats(loader, profile);
             installed.add(hook(loader, profile, TRACK_DATA_SOURCE, false, new XC_MethodHook() {
                 @Override
@@ -102,7 +109,18 @@ public final class MixProbeHooks {
                 }
             }));
             installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile, analyses, catalog)));
-            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile, analyses, catalog)));
+            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile, analyses, catalog, late)));
+            installed.add(hook(loader, profile, TRACK_DATA_READER, false, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    late.enter(param.thisObject, param.args[0]);
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    late.leave(param.thisObject);
+                }
+            }));
             installed.add(hook(loader, profile, PAGE_FAILED, false, failureObserver(loader, profile)));
             health.recordAttach(SURFACE);
             ModuleLog.info("Mix probe: active");
@@ -277,11 +295,14 @@ public final class MixProbeHooks {
             }
 
             private TrackBeats beats(String uri) {
-                long wait = Looper.myLooper() == Looper.getMainLooper() ? 0 : BEATS_WAIT_MS;
+                // The answer about a catalog track arrives on the core thread itself, so waiting there is useless too.
+                boolean shared = Looper.myLooper() == Looper.getMainLooper()
+                        || CORE_THREAD.equals(Thread.currentThread().getName());
+                long wait = shared ? 0 : BEATS_WAIT_MS;
                 ScheduledFuture<?> watch = ThreadReport.watch("computed transition");
                 long start = SystemClock.elapsedRealtime();
                 TrackBeats beats = LocalUris.isLocal(uri)
-                        ? TrackBeats.of(analyses.get(uri, ANALYSIS_WAIT_MS * wait / BEATS_WAIT_MS))
+                        ? TrackBeats.of(analyses.get(uri, wait))
                         : catalog.get(uri, wait);
                 watch.cancel(false);
                 ModuleLog.info("Mix probe: beats held " + Thread.currentThread().getName() + " for "
@@ -321,7 +342,7 @@ public final class MixProbeHooks {
      * tempo, key, beats and waveform come from the file, the cover is given as unknown.
      */
     private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile,
-            LocalAnalyses analyses, CatalogBeats catalog)
+            LocalAnalyses analyses, CatalogBeats catalog, LateAnswers late)
             throws ReflectiveOperationException {
         Method type = method(profile, "mix.trackDataType", loader);
         Field value = profile.resolveField("mix.trackDataValue", loader);
@@ -368,20 +389,15 @@ public final class MixProbeHooks {
                 }
             }
 
+            /** Never waits: Spotify reads on the thread of its core. Returns null while the analysis is running. */
             private TrackAnalysis analysis(String uri) {
-                boolean mainThread = Looper.myLooper() == Looper.getMainLooper();
-                ScheduledFuture<?> watch = ThreadReport.watch("local track data");
-                long start = SystemClock.elapsedRealtime();
-                try {
-                    return analyses.get(uri, mainThread ? 0 : ANALYSIS_WAIT_MS);
-                } finally {
-                    watch.cancel(false);
-                    long waited = SystemClock.elapsedRealtime() - start;
-                    if (waited > 50) {
-                        ModuleLog.info("Mix probe: track data held " + Thread.currentThread().getName() + " for "
-                                + waited + " ms");
-                    }
+                analyses.start(uri);
+                if (analyses.isPending(uri)) {
+                    late.missing(uri);
+                    // It may have finished just before it was noted as missing.
+                    if (!analyses.isPending(uri)) late.ready(uri);
                 }
+                return analyses.get(uri, 0);
             }
 
             private Object localData(Class<?> wanted, String uri) throws ReflectiveOperationException {
@@ -397,14 +413,12 @@ public final class MixProbeHooks {
                 }
                 // Only the editor asks for these two.
                 if (mixData.provides(wanted)) {
-                    analyses.start(uri);
                     TrackAnalysis analysis = analysis(uri);
                     return analysis == null ? null : mixData.create(wanted, analysis);
                 }
                 // The editor refuses to open without these two, but accepts them as unknown.
                 if (wanted == tempo.getDeclaringClass()) {
-                    // Spotify remembers the answer, and may ask for this before it asks for the beats.
-                    analyses.start(uri);
+                    // Unknown at first when the analysis is still running; the reader gets it later.
                     TrackAnalysis analysis = analysis(uri);
                     double bpm = analysis != null && analysis.hasBeats() ? analysis.grid().bpm() : 0;
                     String camelot = analysis != null && analysis.camelot() != null ? analysis.camelot() : "";

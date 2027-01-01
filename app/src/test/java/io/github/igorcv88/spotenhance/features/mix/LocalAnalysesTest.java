@@ -31,6 +31,20 @@ public final class LocalAnalysesTest {
     }
 
     @Test
+    public void tellsWhenTheWorkIsOver() {
+        List<Runnable> queue = new ArrayList<>();
+        List<String> ready = new ArrayList<>();
+        LocalAnalyses analyses = new LocalAnalyses(uri -> RESULT, new AnalysisStore(() -> null), queue::add,
+                line -> {}, ready::add);
+        analyses.start(URI);
+        assertEquals(true, analyses.isPending(URI));
+        assertEquals(List.of(), ready);
+        queue.get(0).run();
+        assertEquals(false, analyses.isPending(URI));
+        assertEquals(List.of(URI), ready);
+    }
+
+    @Test
     public void findsTheTrackInsideARequest() {
         LocalAnalyses analyses = new LocalAnalyses(uri -> {
             analysed.add(uri);

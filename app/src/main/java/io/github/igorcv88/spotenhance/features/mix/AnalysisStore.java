@@ -17,7 +17,7 @@ import java.util.function.Supplier;
 /** Keeps analyses in Spotify's private files, so that each local track is analysed only once. */
 final class AnalysisStore {
     /** Raise it whenever the analysis gives other results. */
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     private static final int MAX_ITEMS = 1 << 20;
 
     private final Supplier<File> folder;
