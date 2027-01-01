@@ -2,6 +2,7 @@ package io.github.igorcv88.spotenhance.bootstrap;
 
 import android.app.Application;
 import android.app.Dialog;
+import io.github.igorcv88.spotenhance.features.library.HostSearch;
 import io.github.igorcv88.spotenhance.features.mix.MixProbeHooks;
 import io.github.igorcv88.spotenhance.features.sheets.SheetChrome;
 import io.github.igorcv88.spotenhance.features.nowplaying.ExpandedNowPlayingController;
@@ -88,6 +89,7 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             FrameMetrics.setDiagnosticsEnabled(config.diagnosticsEnabled);
             if (config.isMixLocalProbeEnabled()) {
                 MixProbeHooks.install(classLoader, resolution.profile(), health);
+                HostSearch.install(application, classLoader, resolution.profile());
             }
             if (!config.enabled || !config.effectsEnabled) {
                 ModuleLog.info("Bootstrap attached (profile=" + identity.versionName

@@ -6,15 +6,15 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 
 /** Reads and edits encoded protobuf messages; unreadable input throws IllegalArgumentException. */
-final class WireFormat {
+public final class WireFormat {
     private WireFormat() {}
 
-    interface Edit {
+    public interface Edit {
         /** Returns the new content of a length-delimited field, or null to drop the field. */
         byte[] apply(int field, byte[] value);
     }
 
-    static byte[] rewrite(byte[] message, Edit edit) {
+    public static byte[] rewrite(byte[] message, Edit edit) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(message.length + 64);
         int[] position = {0};
         while (position[0] < message.length) {
@@ -77,7 +77,7 @@ final class WireFormat {
     }
 
     /** Returns the last content of a text field, or null when it is absent. */
-    static String text(byte[] message, int field) {
+    public static String text(byte[] message, int field) {
         String[] found = {null};
         rewrite(message, (number, value) -> {
             if (number == field) found[0] = new String(value, StandardCharsets.UTF_8);

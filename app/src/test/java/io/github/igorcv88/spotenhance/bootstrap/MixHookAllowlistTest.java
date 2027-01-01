@@ -8,6 +8,7 @@ import org.junit.Test;
 
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.compat.TargetResolver;
+import io.github.igorcv88.spotenhance.features.library.HostSearch;
 import io.github.igorcv88.spotenhance.features.mix.MixProbeHooks;
 
 public final class MixHookAllowlistTest {
@@ -34,7 +35,7 @@ public final class MixHookAllowlistTest {
         assertFalse(MixHookAllowlist.isAllowed(source, true));
         for (String role : new String[] {MixProbeHooks.PLAY, MixProbeHooks.PLAY_DIRECT,
                 MixProbeHooks.OPEN_STREAM, MixProbeHooks.STREAM_MESSAGE,
-                MixProbeHooks.QUEUE_SERVICE}) {
+                MixProbeHooks.QUEUE_SERVICE, HostSearch.SERVICES}) {
             assertTrue(MixHookAllowlist.isAllowed(PROFILE.methodTarget(role).descriptor(), false));
             assertFalse(MixHookAllowlist.isAllowed(PROFILE.methodTarget(role).descriptor(), true));
         }

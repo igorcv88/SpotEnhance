@@ -42,15 +42,33 @@ public final class LibraryCopier {
         this.resolver = context.getContentResolver();
     }
 
-    /** @param progress receives percents */
-    public Outcome copy(Uri source, IntConsumer progress, BooleanSupplier cancelled) throws IOException {
-        M4aTags tags = tags(source);
-        String name = fileName(tags.title());
+    /** What to search the catalog for. */
+    public String query(Uri source) {
+        try {
+            M4aTags tags = tags(source);
+            return TrackMatch.query((tags.artist() == null ? "" : tags.artist() + " ") + tags.title());
+        } catch (IOException unreadable) {
+            return TrackMatch.query(displayName(source));
+        }
+    }
+
+    /**
+     * @param match the same music in the catalog, whose names the copy gets, or null to keep those of the file
+     * @param cover cover of the match, or null to keep that of the file
+     * @param progress receives percents
+     */
+    public Outcome copy(Uri source, TrackMatch match, byte[] cover, IntConsumer progress, BooleanSupplier cancelled)
+            throws IOException {
+        M4aTags own = tags(source);
+        M4aTags tags = match == null ? own : official(own, match, cover);
+        String name = fileName(match == null ? tags.title() : tags.artist() + " - " + tags.title());
         if (exists(name)) return Outcome.ALREADY_COPIED;
         File encoded = File.createTempFile("copy", ".m4a", context.getCacheDir());
         try {
-            if (!encode(source, encoded, progress, cancelled)) return Outcome.ALREADY_FITS;
+            if (!encode(source, encoded, match != null, progress, cancelled)) return Outcome.ALREADY_FITS;
             publish(name, encoded, tags);
+            // The copy made before the track was known; the user asked for official names on all copies.
+            if (match != null) remove(fileName(own.title()));
             return Outcome.COPIED;
         } catch (RuntimeException failure) {
             throw new IOException("Conversion failed", failure);
@@ -68,14 +86,14 @@ public final class LibraryCopier {
         return "audio";
     }
 
-    private boolean encode(Uri source, File target, IntConsumer progress, BooleanSupplier cancelled)
+    private boolean encode(Uri source, File target, boolean always, IntConsumer progress, BooleanSupplier cancelled)
             throws IOException {
         AssetFileDescriptor file = resolver.openAssetFileDescriptor(source, "r");
         if (file == null) throw new IOException("File not available");
         long expected = Math.max(1, duration(source));
         try (PcmDecoder decoder = PcmDecoder.open(file, 0)) {
             int rate = decoder.sampleRate();
-            if (rate == RATE) return false;
+            if (rate == RATE && !always) return false;
             Resampler resampler = new Resampler(rate, RATE);
             try (AacFile output = new AacFile(target, RATE)) {
                 float[] block = new float[2 * BLOCK_FRAMES];
@@ -115,6 +133,13 @@ public final class LibraryCopier {
         }
     }
 
+    /** Only ever finds files that this app made, and only in its own folder. */
+    private void remove(String name) {
+        resolver.delete(collection(), MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+                + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=?",
+                new String[]{name, FOLDER, context.getPackageName()});
+    }
+
     private boolean exists(String name) {
         try (Cursor rows = resolver.query(collection(), new String[]{MediaStore.MediaColumns._ID},
                 MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
@@ -146,6 +171,13 @@ public final class LibraryCopier {
         } catch (RuntimeException unknown) {
             return 0;
         }
+    }
+
+    static M4aTags official(M4aTags own, TrackMatch match, byte[] cover) {
+        // Original and copy must not end up with the same names.
+        boolean same = own.title().equalsIgnoreCase(match.name() + SUFFIX) && match.artists().equalsIgnoreCase(own.artist());
+        return new M4aTags(same ? match.name() + SUFFIX : match.name(), match.artists(), match.album(),
+                cover == null ? own.cover() : cover);
     }
 
     static String title(String tag, String fileName) {

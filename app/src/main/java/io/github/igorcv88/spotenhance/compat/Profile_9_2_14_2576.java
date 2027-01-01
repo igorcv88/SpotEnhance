@@ -102,6 +102,12 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lio/reactivex/rxjava3/core/Observable;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
         putMethod(m, "mix.dispose", "Lio/reactivex/rxjava3/disposables/Disposable;->dispose()V");
         putMethod(m, "mix.readAnswer", "Lp/im40;->a(Ljava/lang/Class;Ljava/lang/String;)Lp/hm40;");
+        putMethod(m, "library.services",
+                "Lcom/spotify/connectivity/httpretrofit/RetrofitMaker;-><init>(Lp/cpa1;Lp/o8b0;Lp/cpa1;Lp/o8b0;Lp/fpa1;)V");
+        putMethod(m, "library.createService",
+                "Lcom/spotify/connectivity/httpretrofit/RetrofitMaker;->createWebgateService(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Object;");
+        putMethod(m, "library.search",
+                "Lp/hyc1;->a(Ljava/util/Map;Ljava/util/Map;)Lio/reactivex/rxjava3/core/Single;");
         putMethod(m, "mix.queueService", "Lp/lf30;-><init>(Lp/xto;Lp/bvj0;)V");
         putMethod(m, "mix.subscribeSingle",
                 "Lio/reactivex/rxjava3/core/Single;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
