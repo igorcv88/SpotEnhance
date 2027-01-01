@@ -8,6 +8,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -22,6 +23,8 @@ public final class MixProbeHooks {
     public static final String PLAYER_STATE = "artwork.playerStateBuild";
     public static final String PLAYLIST_ITEM = "mix.playlistItem";
     public static final String ITEM_SIGNAL = "mix.itemSignal";
+    public static final String COMPUTED = "mix.computedTransitions";
+    private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
     private static final int ITEM_METADATA = 6;
@@ -48,6 +51,7 @@ public final class MixProbeHooks {
             // The save guard goes first: the editor must never open for a local pair without it.
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
+            installed.add(hook(loader, profile, COMPUTED, false, computedObserver(loader, profile)));
             health.recordAttach(SURFACE);
             ModuleLog.info("Mix probe: active");
         } catch (Throwable failure) {
@@ -116,6 +120,35 @@ public final class MixProbeHooks {
                     if (swapped != null) argument.set(request, swapped);
                 } catch (Throwable failure) {
                     ModuleLog.error("Mix probe: signal left unchanged", failure);
+                }
+            }
+        };
+    }
+
+    /** The editor cannot open without this answer, so its content shows what a local pair is missing. */
+    private static XC_MethodHook computedObserver(ClassLoader loader, ReflectionProfile profile)
+            throws ReflectiveOperationException {
+        Method bytes = method(profile, "mix.messageBytes", loader);
+        AtomicInteger remaining = new AtomicInteger(MAX_COMPUTED_LOGS);
+        return new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                // The coroutine runs twice: first with the request, then without it when the answer arrives.
+                write("computed request", param.args[0]);
+                if (param.hasThrowable()) {
+                    ModuleLog.error("Mix probe: computed answer failed", param.getThrowable());
+                } else {
+                    write("computed answer", param.getResult());
+                }
+            }
+
+            private void write(String name, Object message) {
+                // Anything else, such as the marker of a suspended coroutine, is not a message.
+                if (!bytes.getDeclaringClass().isInstance(message) || remaining.getAndDecrement() <= 0) return;
+                try {
+                    MessageLog.write(line -> ModuleLog.info("Mix probe: " + line), name, (byte[]) bytes.invoke(message));
+                } catch (Throwable unreadable) {
+                    ModuleLog.error("Mix probe: " + name + " unreadable", unreadable);
                 }
             }
         };

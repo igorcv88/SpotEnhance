@@ -70,6 +70,9 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lp/enh0;-><init>(Ljava/lang/String;ILjava/lang/String;Lp/i0r1;ZLjava/util/List;Ljava/util/Map;Lp/ltb1;Ljava/lang/String;ZZZZLp/xkf1;Lp/xkf1;Lp/z1p0;Lp/bl40;)V");
         putMethod(m, "mix.itemSignal",
                 "Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;");
+        putMethod(m, "mix.computedTransitions",
+                "Lp/dd8;->p(Lcom/spotify/automix/esperanto/proto/EsAutomix$GetComputedTransitionsRequest;Lp/uxo;)Ljava/lang/Object;");
+        putMethod(m, "mix.messageBytes", "Lp/r7;->toByteArray()[B");
         putMethod(m, "mix.bytes", "Lp/fqd;->t()[B");
         putMethod(m, "mix.failedResult", "Lp/caa1;-><init>(Lp/aaa1;)V");
         putMethod(m, "mix.failure", "Lp/z9a1;-><init>(Ljava/lang/String;I)V");

@@ -41,6 +41,7 @@ Decisão do usuário em 2026-12-31: hooks no Mix são permitidos **somente para 
 |---|---|---|
 | `AutoValue_PlayerState$Builder#build()` | somente leitura | Saber se a última faixa tocada fora da prévia é `spotify:local:` e registrar o estado após a prévia. |
 | `p.dd8#d0(SignalRequest, …)` | altera o argumento do sinal `automix-preview`; qualquer outro sinal passa intacto | Teste: trocar a segunda faixa da prévia por essa faixa local. Par que já contém faixa local não é trocado. |
+| `p.dd8#p(GetComputedTransitionsRequest, …)` | somente leitura | Registrar o pedido e a resposta da transição calculada que o editor precisa para abrir (até 40 mensagens por execução). |
 | `p.enh0#<init>` (item de playlist) | troca o mapa de metadados só quando a URI do item é `spotify:local:` | Remover `not-mixable` e `not-mixable.reason`, para o editor abrir no par. |
 | `p.orh0#v(playlist, item, sinal, dados, …)` | devolve falha para `set-transition` quando o item ou a receita contém faixa local; o resto passa intacto | Impedir que a transição de uma faixa local seja gravada na playlist oficial. |
 
