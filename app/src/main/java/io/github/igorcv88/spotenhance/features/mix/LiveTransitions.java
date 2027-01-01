@@ -31,6 +31,8 @@ final class LiveTransitions {
     static final long SETTLE_MS = 800;
     /** A preview that starts closer to the transition than this could miss it. */
     static final long MIN_LEAD_MS = 700;
+    /** After a jump into the transition it is played from this long before its start, like in the editor. */
+    static final long REWIND_MS = 3000;
     /** The player needs about this long until a command is heard. */
     static final long LATENCY_MS = 150;
     private static final long START_TIMEOUT_MS = 4000;
@@ -75,6 +77,8 @@ final class LiveTransitions {
         String item = now.current().uid();
         if (done != null && !done.equals(item)) done = null;
         KeptTransition transition = next(now);
+        // The user went back in the same track and will reach the transition once more.
+        if (transition != null && now.positionMs().getAsLong() < transition.startA() - LEAD_MS) done = null;
         if (transition == null || !now.running() || item.equals(done)) {
             timer.set(null, 0);
             return;
@@ -101,6 +105,11 @@ final class LiveTransitions {
         KeptTransition transition = next(now);
         if (transition == null) return;
         long lead = transition.startA() - now.positionMs().getAsLong() - LATENCY_MS;
+        if (lead < MIN_LEAD_MS && lead > -transition.durationMs()) {
+            // Spotify itself offers jumps to the end of a track, which can lead into the transition.
+            log.accept("inside the transition, lead=" + lead);
+            lead = REWIND_MS;
+        }
         if (lead < MIN_LEAD_MS) {
             log.accept("too late to mix " + item + ", lead=" + lead);
             return;

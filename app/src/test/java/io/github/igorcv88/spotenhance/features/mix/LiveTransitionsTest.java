@@ -119,9 +119,26 @@ public final class LiveTransitionsTest {
         transitions.onState(new LiveTransitions.Now("spotify:playlist:p", Map.of(), track(A, "a", "context"),
                 track(LOCAL, "n", "context"), true, false, true, () -> 0));
         assertNull(waiting);
-        transitions.onState(playlist(LOCAL, START_A - 200, true));
+        transitions.onState(playlist(LOCAL, START_A + DURATION, true));
         waiting.run();
         assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    public void aJumpIntoTheTransitionPlaysItFromItsStart() {
+        transitions.onState(playlist(LOCAL, START_A + 1332, true));
+        waiting.run();
+        assertEquals(List.of("mix " + LOCAL + " " + LiveTransitions.REWIND_MS), calls);
+    }
+
+    @Test
+    public void goingBackInTheSameTrackMixesAgain() {
+        startMix();
+        transitions.failed();
+        transitions.onState(playlist(LOCAL, 10_000, true));
+        transitions.onState(playlist(LOCAL, START_A - LiveTransitions.LEAD_MS, true));
+        waiting.run();
+        assertEquals(2, calls.size());
     }
 
     @Test
