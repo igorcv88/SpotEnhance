@@ -1,0 +1,73 @@
+package io.github.igorcv88.spotenhance.features.mix;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Analyses each local track once, in the background, when the editor first asks about it. */
+final class LocalAnalyses {
+    interface Analyzer {
+        TrackAnalysis analyze(String uri) throws Exception;
+    }
+
+    private static final Pattern LOCAL_URI = Pattern.compile("spotify:local:[^:]*:[^:]*:[^:]*:\\d+");
+
+    private final Map<String, FutureTask<TrackAnalysis>> tasks = new ConcurrentHashMap<>();
+    private final Analyzer analyzer;
+    private final Executor executor;
+    private final Consumer<String> log;
+
+    LocalAnalyses(Analyzer analyzer, Executor executor, Consumer<String> log) {
+        this.analyzer = analyzer;
+        this.executor = executor;
+        this.log = log;
+    }
+
+    void start(String uri) {
+        FutureTask<TrackAnalysis> task = new FutureTask<>(() -> analyze(uri));
+        if (tasks.putIfAbsent(uri, task) == null) executor.execute(task);
+    }
+
+    /** Starts every local track that an encoded request names. */
+    void startMentioned(byte[] request) {
+        Matcher uris = LOCAL_URI.matcher(new String(request, StandardCharsets.ISO_8859_1));
+        while (uris.find()) start(uris.group());
+    }
+
+    /** Returns null when the track was not started, is not ready in time or could not be analysed. */
+    TrackAnalysis get(String uri, long waitMs) {
+        FutureTask<TrackAnalysis> task = tasks.get(uri);
+        if (task == null) return null;
+        try {
+            return task.get(waitMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (TimeoutException | ExecutionException unavailable) {
+            return null;
+        }
+    }
+
+    private TrackAnalysis analyze(String uri) {
+        long start = System.nanoTime();
+        try {
+            TrackAnalysis result = analyzer.analyze(uri);
+            BeatGrid grid = result.grid();
+            log.accept("analysed in " + (System.nanoTime() - start) / 1_000_000 + " ms: "
+                    + (grid == null ? "no beats" : grid + " downbeat=" + result.downbeat())
+                    + ", " + result.low().length + " buckets of " + result.bucketMs() + " ms");
+            return result;
+        } catch (Exception | LinkageError | OutOfMemoryError failure) {
+            log.accept("analysis failed: " + failure);
+            return null;
+        }
+    }
+}

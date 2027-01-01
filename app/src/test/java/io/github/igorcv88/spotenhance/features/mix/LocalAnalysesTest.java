@@ -1,0 +1,56 @@
+package io.github.igorcv88.spotenhance.features.mix;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+
+import org.junit.Test;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class LocalAnalysesTest {
+    private static final String URI = "spotify:local:::Sentadinha+de+Mel+44k:165";
+    private static final TrackAnalysis RESULT =
+            new TrackAnalysis(1000, null, 0, 20, new byte[50], new byte[50], new byte[50]);
+    private final List<String> analysed = new ArrayList<>();
+
+    @Test
+    public void analysesEachTrackOnce() {
+        LocalAnalyses analyses = new LocalAnalyses(uri -> {
+            analysed.add(uri);
+            return RESULT;
+        }, Runnable::run, line -> {});
+        assertNull(analyses.get(URI, 0));
+        analyses.start(URI);
+        analyses.start(URI);
+        assertSame(RESULT, analyses.get(URI, 0));
+        assertEquals(List.of(URI), analysed);
+    }
+
+    @Test
+    public void findsTheTrackInsideARequest() {
+        LocalAnalyses analyses = new LocalAnalyses(uri -> {
+            analysed.add(uri);
+            return RESULT;
+        }, Runnable::run, line -> {});
+        analyses.startMentioned(("\n$spotify:track:abc\u0012)" + URI + "\u001a\u0001x")
+                .getBytes(StandardCharsets.ISO_8859_1));
+        assertEquals(List.of(URI), analysed);
+    }
+
+    @Test
+    public void failuresAndUnfinishedWorkGiveNothing() {
+        LocalAnalyses failing = new LocalAnalyses(uri -> {
+            throw new IOException("unreadable");
+        }, Runnable::run, analysed::add);
+        failing.start(URI);
+        assertNull(failing.get(URI, 0));
+        assertEquals(1, analysed.size());
+        LocalAnalyses idle = new LocalAnalyses(uri -> RESULT, task -> {}, line -> {});
+        idle.start(URI);
+        assertNull(idle.get(URI, 1));
+    }
+}

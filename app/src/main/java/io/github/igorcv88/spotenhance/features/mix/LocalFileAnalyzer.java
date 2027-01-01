@@ -1,0 +1,53 @@
+package io.github.igorcv88.spotenhance.features.mix;
+
+import android.content.ContentUris;
+import android.content.Context;
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.MediaStore;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Finds a local track through the media library, which Spotify may already read, and decodes it. */
+final class LocalFileAnalyzer {
+    private static final String[] COLUMNS = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION};
+    private static final int BLOCK = 4096;
+
+    private LocalFileAnalyzer() {}
+
+    static TrackAnalysis analyze(Context context, String uri) throws IOException {
+        List<LocalFileMatcher.Candidate> files = files(context);
+        LocalFileMatcher.Candidate file = LocalFileMatcher.find(uri, files);
+        if (file == null) throw new FileNotFoundException("no single match among " + files.size() + " audio files");
+        Uri content = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, file.id());
+        AssetFileDescriptor descriptor = context.getContentResolver().openAssetFileDescriptor(content, "r");
+        if (descriptor == null) throw new FileNotFoundException("file not readable");
+        try (PcmDecoder decoder = PcmDecoder.open(descriptor, 0)) {
+            TrackAnalyzer analyzer = new TrackAnalyzer(decoder.sampleRate());
+            float[] stereo = new float[2 * BLOCK];
+            float[] mono = new float[BLOCK];
+            for (int count; (count = decoder.read(stereo, BLOCK)) >= 0; ) {
+                for (int i = 0; i < count; i++) mono[i] = (stereo[2 * i] + stereo[2 * i + 1]) / 2;
+                analyzer.add(mono, count);
+            }
+            return analyzer.finish();
+        }
+    }
+
+    private static List<LocalFileMatcher.Candidate> files(Context context) {
+        List<LocalFileMatcher.Candidate> files = new ArrayList<>();
+        try (Cursor rows = context.getContentResolver().query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, COLUMNS, null, null, null)) {
+            while (rows != null && rows.moveToNext()) {
+                files.add(new LocalFileMatcher.Candidate(rows.getLong(0), rows.getString(1), rows.getString(2),
+                        rows.getString(3), rows.getLong(4)));
+            }
+        }
+        return files;
+    }
+}

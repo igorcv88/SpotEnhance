@@ -1,0 +1,24 @@
+package io.github.igorcv88.spotenhance.features.mix;
+
+/**
+ * Result of analysing one local file.
+ *
+ * @param grid detected beats, or {@code null} when the track has no steady pulse
+ * @param downbeat index, 0 to 3, of the first beat that starts a bar
+ * @param low loudness below 200 Hz, one unsigned byte per {@code bucketMs}; the other bands match it
+ */
+record TrackAnalysis(double durationMs, BeatGrid grid, int downbeat, int bucketMs, byte[] low, byte[] mid,
+        byte[] high) {
+    static final int BEATS_PER_BAR = 4;
+    /** Dense, loud music scores about 0.15 on a correct grid; noise gives no grid at all. */
+    private static final double MIN_CONFIDENCE = 0.05;
+
+    boolean hasBeats() {
+        return grid != null && grid.confidence() >= MIN_CONFIDENCE;
+    }
+
+    /** Position of a beat in its bar, 1 to 4. */
+    int beatInBar(int beat) {
+        return Math.floorMod(beat - downbeat, BEATS_PER_BAR) + 1;
+    }
+}

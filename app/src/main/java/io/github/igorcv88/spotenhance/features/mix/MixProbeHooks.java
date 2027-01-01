@@ -1,5 +1,7 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
+import android.app.AndroidAppHelper;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import java.lang.reflect.Constructor;
@@ -10,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -30,6 +33,7 @@ public final class MixProbeHooks {
     public static final String PAGE_FAILED = "mix.pageFailed";
     /** What Spotify's own parser uses when the mode is not given; 0 is invalid and crashes it. */
     private static final int KEY_MODE_UNKNOWN = 3;
+    private static final long ANALYSIS_WAIT_MS = 8000;
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
@@ -57,8 +61,15 @@ public final class MixProbeHooks {
             // The save guard goes first: the editor must never open for a local pair without it.
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
-            installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile)));
-            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile)));
+            LocalAnalyses analyses = new LocalAnalyses(
+                    uri -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri),
+                    Executors.newSingleThreadExecutor(task -> {
+                        Thread thread = new Thread(task, "mix-analysis");
+                        thread.setDaemon(true);
+                        return thread;
+                    }), line -> ModuleLog.info("Mix probe: " + line));
+            installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile, analyses)));
+            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile, analyses)));
             installed.add(hook(loader, profile, PAGE_FAILED, false, failureObserver(loader, profile)));
             health.recordAttach(SURFACE);
             ModuleLog.info("Mix probe: active");
@@ -134,7 +145,8 @@ public final class MixProbeHooks {
     }
 
     /** Logs the transitions the editor starts from and completes those of pairs with a local track. */
-    private static XC_MethodHook computedCompleter(ClassLoader loader, ReflectionProfile profile)
+    private static XC_MethodHook computedCompleter(ClassLoader loader, ReflectionProfile profile,
+            LocalAnalyses analyses)
             throws ReflectiveOperationException {
         Method bytes = method(profile, "mix.messageBytes", loader);
         Method parse = method(profile, "mix.parseMessage", loader);
@@ -144,12 +156,23 @@ public final class MixProbeHooks {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 // The coroutine runs twice: first with the request, then without it when the answer arrives.
+                analyse(param.args[0]);
                 write("computed request", param.args[0]);
                 if (param.hasThrowable()) {
                     ModuleLog.error("Mix probe: computed answer failed", param.getThrowable());
                 } else {
                     write("computed answer", param.getResult());
                     complete(param);
+                }
+            }
+
+            /** The editor asks for a transition first, which gives the analysis a head start. */
+            private void analyse(Object request) {
+                if (!bytes.getDeclaringClass().isInstance(request)) return;
+                try {
+                    analyses.startMentioned((byte[]) bytes.invoke(request));
+                } catch (Throwable failure) {
+                    ModuleLog.error("Mix probe: analysis not started", failure);
                 }
             }
 
@@ -191,9 +214,10 @@ public final class MixProbeHooks {
 
     /**
      * The catalog has no data for local files; length, title and artist are in the URI itself,
-     * tempo, key and cover are given as unknown.
+     * tempo, beats and waveform come from the file, key and cover are given as unknown.
      */
-    private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile)
+    private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile,
+            LocalAnalyses analyses)
             throws ReflectiveOperationException {
         Method type = method(profile, "mix.trackDataType", loader);
         Field value = profile.resolveField("mix.trackDataValue", loader);
@@ -207,14 +231,23 @@ public final class MixProbeHooks {
         Constructor<?> key = (Constructor<?>) profile.resolveMethod("mix.trackKey", loader);
         Constructor<?> cover = (Constructor<?>) profile.resolveMethod("mix.trackCover", loader);
         Constructor<?> images = (Constructor<?>) profile.resolveMethod("mix.trackImages", loader);
+        LocalMixData mixData = new LocalMixData(loader, profile);
         Set<String> missing = ConcurrentHashMap.newKeySet();
         return new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 String uri = (String) param.args[0];
-                if (!LocalUris.isLocal(uri) || param.args[1] == null || param.hasThrowable()) return;
+                if (uri == null || param.args[1] == null || param.hasThrowable()) return;
                 try {
-                    if (param.getResult() == null || value.get(param.getResult()) != null) return;
+                    if (param.getResult() == null) return;
+                    Object present = value.get(param.getResult());
+                    if (!LocalUris.isLocal(uri)) {
+                        if (mixData.isWaveform(present) && missing.add("catalog waveform")) {
+                            ModuleLog.info("Mix probe: catalog waveform " + mixData.describe(present));
+                        }
+                        return;
+                    }
+                    if (present != null) return;
                     Class<?> wanted = (Class<?>) type.invoke(param.args[1]);
                     Object data = localData(wanted, uri);
                     if (missing.add(wanted.getName())) {
@@ -230,6 +263,11 @@ public final class MixProbeHooks {
                 }
             }
 
+            private TrackAnalysis analysis(String uri) {
+                boolean mainThread = Looper.myLooper() == Looper.getMainLooper();
+                return analyses.get(uri, mainThread ? 0 : ANALYSIS_WAIT_MS);
+            }
+
             private Object localData(Class<?> wanted, String uri) throws ReflectiveOperationException {
                 long durationMs = LocalUris.durationMs(uri);
                 if (wanted == length.getDeclaringClass() && durationMs > 0) {
@@ -241,8 +279,18 @@ public final class MixProbeHooks {
                     List<?> artists = name.isEmpty() ? List.of() : List.of(artist.newInstance(name, ""));
                     return identity.newInstance(LocalUris.title(uri), "", "", artists, null, List.of());
                 }
+                // Only the editor asks for these two.
+                if (mixData.provides(wanted)) {
+                    analyses.start(uri);
+                    TrackAnalysis analysis = analysis(uri);
+                    return analysis == null ? null : mixData.create(wanted, analysis);
+                }
                 // The editor refuses to open without these two, but accepts them as unknown.
-                if (wanted == tempo.getDeclaringClass()) return tempo.newInstance(0d, "", KEY_MODE_UNKNOWN, key.newInstance("", ""));
+                if (wanted == tempo.getDeclaringClass()) {
+                    TrackAnalysis analysis = analysis(uri);
+                    double bpm = analysis != null && analysis.hasBeats() ? analysis.grid().bpm() : 0;
+                    return tempo.newInstance(bpm, "", KEY_MODE_UNKNOWN, key.newInstance("", ""));
+                }
                 if (wanted == cover.getDeclaringClass()) {
                     return cover.newInstance(images.newInstance(List.of(), null, 1), null, null, null, null, null);
                 }
