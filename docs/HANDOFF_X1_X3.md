@@ -35,6 +35,9 @@ permission in the settings app. Do not copy code from unlicensed projects; keep 
 - Local toolchain: JDK 17, Android SDK platforms 34–37, `adb` present, no emulator image.
 - `./gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease` is
   the gate. Robolectric is pinned to SDK 34; AGSL needs `@Config(sdk = 35)`.
+- CI can fail with `HTTP response code: 429` while Robolectric downloads `android-all` from Maven
+  Central. It hit two push runs on 2026-12-31; `gh run rerun <id> --failed` passed on the same
+  commits. Any other failure is real.
 - The repository uses SHA-256 object ids. CI publishes a signed preview APK on each non-`main` push,
   kept 24 hours. Do not change the workflow or secrets.
 - `tools/perf/analyze_overrun.py` can be reused for X3 once the process name in
