@@ -16,19 +16,18 @@ import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 
+import java.util.List;
+
 /**
  * Background of the full player: the cover from edge to edge at the top, melting into a soft blur of its own
- * colours. Covers dissolve into each other; during a mix slowly, with a small label.
+ * colours. Covers dissolve into each other; during a mix slowly, with a sparkling word.
  */
 final class PlayerBackdrop extends Drawable {
-    static final String LABEL = "AutoMix";
-    private static final int MIX_MS = 900;
-    /** Height of the cover while mixing, as a part of the screen: it reaches down to the controls. */
+    /** Height of the cover as a part of the screen: it reaches down to the controls. */
     private static final float TALL = 0.78f;
     /** Hides the corners the host has rounded. */
     private static final float CORNERS = 1.03f;
@@ -68,25 +67,22 @@ final class PlayerBackdrop extends Drawable {
     private final float density;
     private final Paint soft = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint scrim = new Paint();
-    private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF area = new RectF();
     private Layer shown;
     private Layer incoming;
     private float progress;
-    /** 0 normally, 1 while mixing. */
-    private float mix;
-    private float labelMiddle;
+    private final MixLabel label;
+    private final GlassPlate glass;
+    private List<GlassPlate.Bubble> bubbles = List.of();
+    private float labelLeft;
+    private float labelBaseline;
     private ValueAnimator blend;
-    private ValueAnimator mixFade;
-    private boolean mixing;
 
     PlayerBackdrop(float density) {
         this.density = density;
+        glass = new GlassPlate(density);
+        label = new MixLabel(density, this::invalidateSelf);
         soft.setColorFilter(new PorterDuffColorFilter(DIM, PorterDuff.Mode.MULTIPLY));
-        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        text.setTextSize(13 * density);
-        text.setTextAlign(Paint.Align.CENTER);
     }
 
     /** The cover that is on screen or on its way, or null. */
@@ -139,36 +135,38 @@ final class PlayerBackdrop extends Drawable {
         invalidateSelf();
     }
 
-    /** @param middle height of the label, or 0 to place it by itself */
-    void labelAt(float middle) {
-        if (labelMiddle == middle) return;
-        labelMiddle = middle;
-        if (mix > 0) invalidateSelf();
+    void setBubbles(List<GlassPlate.Bubble> next) {
+        if (next.equals(bubbles)) return;
+        bubbles = List.copyOf(next);
+        invalidateSelf();
     }
 
-    void mixing(boolean now, boolean animate) {
-        if (now == mixing) return;
-        mixing = now;
-        if (mixFade != null) mixFade.cancel();
-        mixFade = null;
-        if (!animate) {
-            mix = now ? 1 : 0;
-            invalidateSelf();
-            return;
-        }
-        mixFade = ValueAnimator.ofFloat(mix, now ? 1 : 0);
-        mixFade.setDuration(MIX_MS);
-        mixFade.setInterpolator(new AccelerateDecelerateInterpolator());
-        mixFade.addUpdateListener(frame -> {
-            mix = (float) frame.getAnimatedValue();
-            invalidateSelf();
-        });
-        mixFade.start();
+    List<GlassPlate.Bubble> bubbles() {
+        return bubbles;
+    }
+
+    /** Where the word appears, from the top left. */
+    void labelAt(float left, float baseline) {
+        labelLeft = left;
+        labelBaseline = baseline;
+    }
+
+    /** Call when a transition becomes audible. */
+    void announceMix(boolean animate) {
+        label.start(animate);
+    }
+
+    void hideLabel() {
+        label.stop();
+    }
+
+    boolean showsLabel() {
+        return label.isShown();
     }
 
     void stop() {
         if (blend != null) blend.cancel();
-        if (mixFade != null) mixFade.cancel();
+        label.stop();
     }
 
     @Override
@@ -180,13 +178,14 @@ final class PlayerBackdrop extends Drawable {
         int width = bounds.width();
         int height = bounds.height();
         // In landscape the cover would push everything else away.
-        float size = height > width ? width + Math.max(0, height * TALL - width) * mix : 0;
+        float size = height > width ? Math.max(width, height * TALL) : 0;
         paint(canvas, shown, 1, 1 + ZOOM * progress, width, height, size);
         if (incoming != null) paint(canvas, incoming, progress, 1 + ZOOM * (1 - progress), width, height, size);
         float top = 132 * density;
         scrim.setShader(new LinearGradient(0, 0, 0, top, 0x73000000, 0, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, width, top, scrim);
-        if (mix > 0) drawLabel(canvas, width, labelMiddle > 0 ? labelMiddle : height * 0.69f);
+        for (GlassPlate.Bubble bubble : bubbles) glass.draw(canvas, bubble);
+        label.draw(canvas, labelLeft, labelBaseline);
         canvas.restoreToCount(save);
     }
 
@@ -202,16 +201,6 @@ final class PlayerBackdrop extends Drawable {
         canvas.scale(zoom, zoom, size / 2, size / 2);
         canvas.drawRect(0, 0, size, size, layer.cover);
         canvas.restoreToCount(save);
-    }
-
-    private void drawLabel(Canvas canvas, int width, float middle) {
-        float half = text.measureText(LABEL) / 2 + 12 * density;
-        float reach = 14 * density;
-        area.set(width / 2f - half, middle - reach, width / 2f + half, middle + reach);
-        pill.setColor(Color.argb(Math.round(0x3D * mix), 255, 255, 255));
-        canvas.drawRoundRect(area, reach, reach, pill);
-        text.setColor(Color.argb(Math.round(0xF0 * mix), 255, 255, 255));
-        canvas.drawText(LABEL, width / 2f, middle - (text.ascent() + text.descent()) / 2, text);
     }
 
     @Override

@@ -123,6 +123,92 @@ public final class PanelGlassTest {
         assertEquals(View.LAYER_TYPE_NONE, overlay.getLayerType());
     }
 
+    private SheetChrome sheets() {
+        return new SheetChrome(ConfigSnapshot.bootstrapDefault().toBuilder().effectsEnabled(true).build(),
+                new FeatureHealth(), context -> false);
+    }
+
+    private FrameLayout sheetOver(FrameLayout parent, int height) {
+        FrameLayout sheet = new FrameLayout(activity);
+        sheet.setId(R.id.bottom_sheet_container);
+        sheet.setBackground(new ColorDrawable(0xFF1F1F1F));
+        parent.addView(sheet, new FrameLayout.LayoutParams(-1, height, android.view.Gravity.BOTTOM));
+        return sheet;
+    }
+
+    private void idle() {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void openSheetInsideAWindowBlursThePageWithoutFlicker() {
+        View decor = activity.getWindow().getDecorView();
+        int[] changes = {0};
+        FrameLayout below = new FrameLayout(activity) {
+            @Override
+            public void setRenderEffect(android.graphics.RenderEffect effect) {
+                changes[0]++;
+                super.setRenderEffect(effect);
+            }
+        };
+        host.removeAllViews();
+        host.addView(below, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout sheet = sheetOver(host, decor.getHeight() / 2);
+        idle();
+        SheetChrome chrome = sheets();
+        chrome.onActivityResumed(activity);
+        assertTrue(PageBlur.isBlurred(below));
+        assertEquals(View.LAYER_TYPE_HARDWARE, sheet.getLayerType());
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+        int settled = changes[0];
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        idle();
+        assertEquals("a new layout leaves the blur alone", settled, changes[0]);
+
+        chrome.onActivityStopped(activity);
+        assertFalse(PageBlur.isBlurred(below));
+        assertEquals(View.LAYER_TYPE_NONE, sheet.getLayerType());
+    }
+
+    @Test
+    public void emptyOrPeekingSheetLeavesThePageSharp() {
+        for (int height : new int[]{0, 30}) {
+            host.removeAllViews();
+            FrameLayout below = new FrameLayout(activity);
+            host.addView(below, new FrameLayout.LayoutParams(-1, -1));
+            FrameLayout sheet = sheetOver(host, height);
+            idle();
+            SheetChrome chrome = sheets();
+            chrome.onActivityResumed(activity);
+            assertFalse("height " + height, PageBlur.isBlurred(below));
+            assertEquals(View.LAYER_TYPE_NONE, sheet.getLayerType());
+            chrome.onActivityStopped(activity);
+        }
+    }
+
+    @Test
+    public void translucentScreenBlursTheOneBelowToo() {
+        SheetChrome chrome = sheets();
+        chrome.onActivityResumed(activity);
+        View content = activity.findViewById(android.R.id.content);
+        Activity menu = Robolectric.buildActivity(Activity.class).create().get();
+        menu.setTheme(android.R.style.Theme_Translucent_NoTitleBar);
+        FrameLayout root = new FrameLayout(menu);
+        root.addView(new FrameLayout(menu), new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout sheet = new FrameLayout(menu);
+        sheet.setId(R.id.bottom_sheet_container);
+        sheet.setBackground(new ColorDrawable(0xFF1F1F1F));
+        root.addView(sheet, new FrameLayout.LayoutParams(-1, 300, android.view.Gravity.BOTTOM));
+        menu.setContentView(root);
+        menu.getWindow().getDecorView().measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY));
+        menu.getWindow().getDecorView().layout(0, 0, 600, 1000);
+        chrome.onActivityResumed(menu);
+        assertTrue(PageBlur.isBlurred(content));
+        chrome.onActivityStopped(menu);
+        assertFalse(PageBlur.isBlurred(content));
+    }
+
     @Test
     public void dialogBlursThePageWithoutHelpFromTheSystem() {
         ConfigSnapshot on = ConfigSnapshot.bootstrapDefault().toBuilder().effectsEnabled(true).build();

@@ -109,6 +109,13 @@ final class PlayerLink implements LiveTransitions.Player, LiveTransitions.Timer 
         Object modes = options.invoke(state);
         LocalCovers.SHARED.want((String) uri.invoke(current));
         if (!upcoming.isEmpty()) LocalCovers.SHARED.want((String) uri.invoke(upcoming.get(0)));
+        PlaybackLog.Track track = describe(current);
+        Map<?, ?> playlist = (Map<?, ?>) contextMetadata.invoke(state);
+        if (!track.isPreview()) {
+            MixSignal.onTrack(track.uid(), track.metadata(),
+                    playlist != null && "true".equals(String.valueOf(playlist.get("mix"))),
+                    is(playing, state) && !is(paused, state), positionOf(state));
+        }
         transitions.onState(new LiveTransitions.Now((String) contextUri.invoke(state),
                 (Map<?, ?>) contextMetadata.invoke(state), describe(current),
                 upcoming.isEmpty() ? null : describe(upcoming.get(0)),

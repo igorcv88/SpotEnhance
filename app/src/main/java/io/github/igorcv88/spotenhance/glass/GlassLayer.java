@@ -11,7 +11,7 @@ import android.view.View;
  */
 public final class GlassLayer {
     /** How much of a black pixel stays. */
-    public static final float DARK_ALPHA = 0.40f;
+    public static final float DARK_ALPHA = 0.34f;
 
     private GlassLayer() {}
 

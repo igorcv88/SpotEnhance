@@ -21,6 +21,7 @@ import android.widget.ImageView;
 
 import com.spotify.nowplaying.musicinstallation.NowPlayingActivity;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -71,6 +72,11 @@ public final class PlayerMixTest {
         second = cover(WIDTH + 50, Color.BLUE);
         activity.setContentView(page);
         controller = new ExpandedNowPlayingController(ON, false);
+    }
+
+    @After
+    public void tearDown() {
+        MixSignal.end();
     }
 
     private static Bitmap bitmap(int color) {
@@ -143,6 +149,7 @@ public final class PlayerMixTest {
         PlayerArtwork red = backdrop.target();
 
         mixing.setVisibility(View.VISIBLE);
+        MixSignal.announce(0, 8000);
         frame();
         assertFalse("already on its way to the next cover", red.looksLike(backdrop.target()));
         assertEquals("Spotify's own animation is not drawn", 0, mixing.getTransitionAlpha(), 0);
@@ -154,6 +161,7 @@ public final class PlayerMixTest {
 
         // The carousel still shows the old page for a moment after the mix.
         mixing.setVisibility(View.GONE);
+        MixSignal.end();
         frame();
         assertSame(blue, backdrop.target());
         controller.onActivityPaused(activity);
@@ -219,35 +227,80 @@ public final class PlayerMixTest {
         header.setId(R.id.player_overlay_header);
         View close = new View(activity);
         View title = new View(activity);
+        View share = new View(activity);
         header.addView(close, new FrameLayout.LayoutParams(48, 48));
         header.addView(title, new FrameLayout.LayoutParams(400, 48));
         FrameLayout controls = new FrameLayout(activity);
         controls.setId(R.id.playback_controls_container);
         controls.setBackground(own);
+        FrameLayout footer = new FrameLayout(activity);
+        footer.setId(R.id.revised_template_overlay_footer);
+        footer.addView(share, new FrameLayout.LayoutParams(24, 24));
+        android.widget.TextView device = new android.widget.TextView(activity);
+        footer.addView(device, new FrameLayout.LayoutParams(70, 24, android.view.Gravity.END));
+        page.addView(footer, new FrameLayout.LayoutParams(WIDTH, 60));
         page.addView(header, new FrameLayout.LayoutParams(WIDTH, 60));
-        page.addView(controls, new FrameLayout.LayoutParams(WIDTH, 90));
+        int[] places = {20, WIDTH / 4, WIDTH / 2 - 24, WIDTH * 3 / 4, WIDTH - 68};
+        for (int place : places) {
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(48, 48);
+            at.leftMargin = place;
+            controls.addView(new View(activity), at);
+        }
+        FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(WIDTH, 90);
+        low.topMargin = 300;
+        page.addView(controls, low);
         controller.onActivityResumed(activity);
         settle();
 
         assertTrue(close.getBackground() instanceof GlassPlate);
         assertNull("the title is no button", title.getBackground());
-        assertTrue(controls.getBackground() instanceof GlassPlate);
+        assertSame("rows have no plate of their own", own, controls.getBackground());
+        assertNull(footer.getBackground());
+        java.util.List<GlassPlate.Bubble> bubbles = ((PlayerBackdrop) page.getBackground()).bubbles();
+        assertEquals("four around play, one icon below, none for the text", 5, bubbles.size());
+        assertTrue("play stays plain", bubbles.stream().noneMatch(b -> b.y() > 300 && Math.abs(b.x() - WIDTH / 2f) < 20));
+        assertTrue(bubbles.contains(new GlassPlate.Bubble(44, 324, 1)));
+        controls.setAlpha(0.5f);
+        frame();
+        assertTrue("fades with its button", ((PlayerBackdrop) page.getBackground()).bubbles()
+                .contains(new GlassPlate.Bubble(44, 324, 0.5f)));
+        colourAt(10);
         controller.onActivityPaused(activity);
         assertNull(close.getBackground());
         assertSame(own, controls.getBackground());
     }
 
     @Test
-    public void whileMixingTheCoverReachesDownToTheControls() throws Exception {
+    public void theCoverReachesDownToTheControls() throws Exception {
         controller.onActivityResumed(activity);
         settle();
-        int y = HEIGHT * 6 / 10;
-        assertTrue("blurred and darker", Color.red(colourAt(y)) < 200);
+        assertTrue("always", Color.red(colourAt(HEIGHT / 2)) > 240);
         mixing.setVisibility(View.VISIBLE);
+        MixSignal.announce(0, 8000);
         frame();
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ExpandedNowPlayingController.MIX_BLEND_MS + 200));
         frame();
         assertTrue("the cover itself", Color.blue(colourAt(HEIGHT / 2)) > 240);
+        controller.onActivityPaused(activity);
+    }
+
+    @Test
+    public void theWordAppearsOnlyWhenTheTransitionIsHeard() throws Exception {
+        controller.onActivityResumed(activity);
+        settle();
+        PlayerBackdrop backdrop = (PlayerBackdrop) page.getBackground();
+        mixing.setVisibility(View.VISIBLE);
+        frame();
+        assertFalse("Spotify's view also shows at other times", backdrop.showsLabel());
+        MixSignal.announce(1000, 8000);
+        frame();
+        assertFalse(backdrop.showsLabel());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100));
+        frame();
+        assertTrue(backdrop.showsLabel());
+        colourAt(10);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MixLabel.SHOWN_MS + 200));
+        assertFalse(backdrop.showsLabel());
         controller.onActivityPaused(activity);
     }
 

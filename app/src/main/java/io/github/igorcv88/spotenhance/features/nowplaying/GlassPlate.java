@@ -6,36 +6,40 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
-import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Glass behind controls of the full player. What lies behind them is a soft blur already, so a light fill
- * and a rim that catches light from above are all that glass adds.
+ * Round glass bubble behind a button of the full player. What lies behind it is the cover or its soft blur,
+ * so a light fill and a rim that catches light from above are all that glass adds.
  */
 final class GlassPlate extends Drawable {
-    private static final int FILL_TOP = 0x30FFFFFF;
-    private static final int FILL_BOTTOM = 0x17FFFFFF;
-    private static final int RIM_TOP = 0x80FFFFFF;
+    /** Where a button of a row is drawn. */
+    record Bubble(float x, float y, float alpha) {}
+
+    private static final float DIAMETER_DP = 42f;
+    private static final float MIN_ICON_DP = 12f;
+    private static final float MAX_ICON_DP = 72f;
+    /** Middle of the icon that a wide view, such as the name of a device, starts with. */
+    private static final float LEADING_ICON_DP = 15f;
+    private static final int FILL_TOP = 0x3DFFFFFF;
+    private static final int FILL_BOTTOM = 0x14FFFFFF;
+    private static final int RIM_TOP = 0x99FFFFFF;
     private static final int RIM_BOTTOM = 0x1FFFFFFF;
 
-    private final WeakReference<View> host;
-    private final boolean round;
     private final float density;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF area = new RectF();
+    private float shaded;
 
-    /** @param round a circle around the middle instead of a capsule around the contents */
-    GlassPlate(View host, boolean round) {
-        this.host = new WeakReference<>(host);
-        this.round = round;
-        this.density = host.getResources().getDisplayMetrics().density;
+    GlassPlate(float density) {
+        this.density = density;
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(density);
     }
@@ -44,40 +48,71 @@ final class GlassPlate extends Drawable {
     public void draw(Canvas canvas) {
         Rect bounds = getBounds();
         if (bounds.isEmpty()) return;
-        place(bounds);
-        fill.setShader(new LinearGradient(0, area.top, 0, area.bottom, FILL_TOP, FILL_BOTTOM, Shader.TileMode.CLAMP));
-        rim.setShader(new LinearGradient(0, area.top, 0, area.bottom, RIM_TOP, RIM_BOTTOM, Shader.TileMode.CLAMP));
-        float radius = Math.min(area.width(), area.height()) / 2;
-        canvas.drawRoundRect(area, radius, radius, fill);
-        area.inset(density / 2, density / 2);
-        canvas.drawRoundRect(area, radius - density / 2, radius - density / 2, rim);
+        paint(canvas, bounds.exactCenterX(), bounds.exactCenterY(),
+                Math.min(DIAMETER_DP * density, Math.min(bounds.width(), bounds.height())) / 2, 1);
     }
 
-    RectF place(Rect bounds) {
-        area.set(bounds);
-        if (round) {
-            float half = Math.min(42 * density, Math.min(bounds.width(), bounds.height())) / 2;
-            area.set(bounds.exactCenterX() - half, bounds.exactCenterY() - half,
-                    bounds.exactCenterX() + half, bounds.exactCenterY() + half);
-            return area;
+    void draw(Canvas canvas, Bubble bubble) {
+        paint(canvas, bubble.x(), bubble.y(), DIAMETER_DP * density / 2, bubble.alpha());
+    }
+
+    private void paint(Canvas canvas, float x, float y, float radius, float alpha) {
+        if (radius != shaded) {
+            shaded = radius;
+            fill.setShader(new LinearGradient(0, -radius, 0, radius, FILL_TOP, FILL_BOTTOM, Shader.TileMode.CLAMP));
+            rim.setShader(new LinearGradient(0, -radius, 0, radius, RIM_TOP, RIM_BOTTOM, Shader.TileMode.CLAMP));
         }
-        // The container can reach below the buttons, for example under the gesture bar.
-        float top = Float.MAX_VALUE;
-        float bottom = -1;
-        if (host.get() instanceof ViewGroup group) {
-            for (int i = 0; i < group.getChildCount(); i++) {
-                View child = group.getChildAt(i);
-                if (child.getVisibility() != View.VISIBLE || child.getHeight() == 0 || child.getWidth() == 0) continue;
-                top = Math.min(top, child.getTop());
-                bottom = Math.max(bottom, child.getBottom());
+        fill.setAlpha(Math.round(alpha * 255));
+        rim.setAlpha(Math.round(alpha * 255));
+        int save = canvas.save();
+        canvas.translate(x, y);
+        canvas.drawCircle(0, 0, radius, fill);
+        canvas.drawCircle(0, 0, radius - density / 2, rim);
+        canvas.restoreToCount(save);
+    }
+
+    /**
+     * The buttons of a row, in coordinates of the page. Rows clip what sticks out of them, so the page draws these.
+     *
+     * @param skipMiddle leaves out the play button
+     */
+    static List<Bubble> buttonsOf(View row, ViewGroup page, boolean skipMiddle) {
+        if (!(row instanceof ViewGroup group)) return List.of();
+        float x = 0;
+        float y = 0;
+        float alpha = 1;
+        for (View v = row; v != page; v = (View) v.getParent()) {
+            if (v.getVisibility() != View.VISIBLE || !(v.getParent() instanceof View parent)) return List.of();
+            x += v.getX() - parent.getScrollX();
+            y += v.getY() - parent.getScrollY();
+            alpha *= v.getAlpha();
+        }
+        float density = row.getResources().getDisplayMetrics().density;
+        float middle = x + row.getWidth() / 2f;
+        List<Bubble> found = new ArrayList<>();
+        collect(group, x, y, alpha, density, found);
+        if (skipMiddle) found.removeIf(bubble -> Math.abs(bubble.x() - middle) < DIAMETER_DP * density / 2);
+        return found;
+    }
+
+    private static void collect(ViewGroup group, float x, float y, float alpha, float density, List<Bubble> out) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            float seen = alpha * child.getAlpha();
+            if (child.getVisibility() != View.VISIBLE || seen == 0 || child instanceof TextView) continue;
+            float left = x + child.getX();
+            float top = y + child.getY();
+            float width = child.getWidth();
+            float height = child.getHeight();
+            if (child instanceof ViewGroup inner && !child.getClass().getName().startsWith("androidx.compose.")) {
+                collect(inner, left, top, seen, density, out);
+                continue;
             }
+            if (Math.min(width, height) < MIN_ICON_DP * density || height > MAX_ICON_DP * density) continue;
+            float middle = left + (width > MAX_ICON_DP * density ? LEADING_ICON_DP * density : width / 2);
+            boolean known = out.stream().anyMatch(other -> Math.abs(other.x() - middle) < DIAMETER_DP * density / 2);
+            if (!known) out.add(new Bubble(middle, top + height / 2, seen));
         }
-        if (bottom > top) {
-            area.top = Math.max(bounds.top, top - 4 * density);
-            area.bottom = Math.min(bounds.bottom, bottom + 4 * density);
-        }
-        area.inset(8 * density, 0);
-        return area;
     }
 
     @Override

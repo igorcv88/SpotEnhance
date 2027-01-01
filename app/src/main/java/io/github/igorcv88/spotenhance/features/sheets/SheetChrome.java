@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -17,9 +18,12 @@ import android.view.WindowManager;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
@@ -28,6 +32,7 @@ import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
 import io.github.igorcv88.spotenhance.glass.GlassLayer;
 import io.github.igorcv88.spotenhance.glass.PageBlur;
+import io.github.igorcv88.spotenhance.host.MediaSurfacePolicy;
 import io.github.igorcv88.spotenhance.host.OriginalStateStore;
 import io.github.igorcv88.spotenhance.host.SurfaceDecorator;
 import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
@@ -48,10 +53,14 @@ public final class SheetChrome implements PageLifecycle.Listener {
     private static final float CARD_RADIUS_DP = 12f;
     private static final float BLUR_RADIUS_DP = 24f;
     private static final int OPAQUE_ALPHA = 0xF0;
-    /** Over a blurred screen. */
-    private static final int GLASS_ALPHA = 0x80;
-    /** The blur already sets the page apart. */
+    /** Over a blurred screen {@link GlassLayer} makes the sheet and everything painted on it translucent. */
+    private static final int GLASS_ALPHA = 0xFF;
+    /** The sheet of the track menu has no id. */
+    private static final String PLAIN_SHEET = "com.spotify.bottomsheet.core.ScrollableContentWithHeaderLayout";
     private static final long REMOVAL_CHECK_MS = 700;
+    /** A sheet inside a window counts as open from this part of the height; less is empty or only peeks out. */
+    private static final float OPEN_PART = 0.2f;
+    /** The blur already sets the page apart. */
     private static final float GLASS_DIM = 0.25f;
     private static final int LYRICS_CARD_COLOR = 0x33000000;
 
@@ -83,7 +92,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
         });
     }
 
-    SheetChrome(ConfigSnapshot config, FeatureHealth health, Predicate<Context> crossWindowBlur) {
+    public SheetChrome(ConfigSnapshot config, FeatureHealth health, Predicate<Context> crossWindowBlur) {
         this.config = config;
         this.health = health;
         this.crossWindowBlur = crossWindowBlur;
@@ -142,6 +151,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
             windows.put(decor, session);
             decor.addOnAttachStateChangeListener(session);
             decor.getViewTreeObserver().addOnGlobalLayoutListener(session);
+            decor.getViewTreeObserver().addOnPreDrawListener(session);
         }
         session.onGlobalLayout();
         // Otherwise the page below would stay blurred until the next dialog.
@@ -154,6 +164,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
     }
 
     private final class WindowSession implements ViewTreeObserver.OnGlobalLayoutListener,
+            ViewTreeObserver.OnPreDrawListener,
             View.OnAttachStateChangeListener {
         private final Window window;
         private final View decor;
@@ -170,6 +181,11 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private float savedDim;
         /** The page below, when it belongs to this app. */
         private final WeakReference<View> behind;
+        /** What a sheet inside this window lies over. */
+        private final Set<View> pages = Collections.newSetFromMap(new WeakHashMap<>());
+        private final Set<View> sheets = Collections.newSetFromMap(new WeakHashMap<>());
+        private boolean blursBelow;
+        private String noted;
 
         WindowSession(Window window, View decor, Context context, boolean dialog, boolean overlay, View behind) {
             this.behind = new WeakReference<>(behind);
@@ -214,23 +230,100 @@ public final class SheetChrome implements PageLifecycle.Listener {
             for (View view : new ArrayList<>(styled.keySet())) {
                 if (!wanted.containsKey(view)) {
                     styled.remove(view);
+                    if (sheets.remove(view)) GlassLayer.remove(view);
                     store.restore(view);
                 }
             }
-            boolean blur = overlay && (behind.get() != null || crossWindowBlur.test(context));
+            Set<View> under = Collections.newSetFromMap(new IdentityHashMap<>());
+            wanted.forEach((view, shape) -> {
+                if (shape == Shape.SHEET && !dialog) addPagesBelow(view, under);
+            });
+            for (View page : new ArrayList<>(pages)) {
+                if (!under.contains(page)) PageBlur.set(page, this, false);
+            }
+            pages.clear();
+            pages.addAll(under);
+            boolean blurBelow = overlay && (behind.get() != null || crossWindowBlur.test(context));
+            boolean blur = blurBelow || !pages.isEmpty();
             for (Map.Entry<View, Shape> entry : wanted.entrySet()) {
                 style(entry.getKey(), entry.getValue(), blur);
             }
             boolean sheetStyled = styled.keySet().stream()
                     .anyMatch(view -> wanted.get(view) == Shape.SHEET);
-            View content = dialog && blur && !sheetStyled && config.isSurfaceEnabled(SHEETS)
-                    ? composeContent(decor) : null;
+            sheets.clear();
+            for (View view : styled.keySet()) if (wanted.get(view) == Shape.SHEET) sheets.add(view);
+            blursBelow = blurBelow;
+            View content = dialog && blurBelow && !sheetStyled && config.isSurfaceEnabled(SHEETS)
+                    ? plainContent() : null;
             if (content != composed) {
                 if (composed != null) GlassLayer.remove(composed);
                 composed = content;
                 if (content != null) GlassLayer.apply(content);
             }
-            setBlur(blur && (sheetStyled || content != null), true);
+            setBlur(blurBelow && (sheetStyled || content != null), true);
+            onPreDraw();
+            note(wanted, content);
+        }
+
+        /** One line per kind of window, so that a log tells which panels were reached. */
+        private void note(Map<View, Shape> wanted, View content) {
+            if (wanted.isEmpty() && !dialog) return;
+            String what = (dialog ? "dialog in " : "window of ") + context.getClass().getName() + ": "
+                    + styled.size() + " of " + wanted.size() + " panels, " + (content != null ? "whole content, " : "")
+                    + (!pages.isEmpty() ? "blurs " + pages.size() + " views" : blurred ? "blurs the page below" : "no blur");
+            if (what.equals(noted)) return;
+            noted = what;
+            ModuleLog.info("Sheet: " + what);
+        }
+
+        /** Sheets inside a window slide without a layout pass. */
+        @Override
+        public boolean onPreDraw() {
+            boolean open = false;
+            for (View sheet : sheets) {
+                boolean glass = blursBelow || !pages.isEmpty() && isOpen(sheet);
+                open |= glass;
+                if (glass) GlassLayer.apply(sheet);
+                else if (sheet.getLayerType() == View.LAYER_TYPE_HARDWARE) GlassLayer.remove(sheet);
+            }
+            blurPages(open);
+            return true;
+        }
+
+        private boolean isOpen(View sheet) {
+            if (!sheet.isShown() || sheet.getHeight() == 0) return false;
+            Rect bounds = ViewTreeAdapter.computeWindowRect(sheet);
+            int visible = Math.min(bounds.bottom, decor.getHeight()) - Math.max(bounds.top, 0);
+            return visible >= decor.getHeight() * OPEN_PART;
+        }
+
+        /** Repeating it changes nothing. */
+        private void blurPages(boolean enable) {
+            for (View page : pages) PageBlur.set(page, this, enable);
+        }
+
+        /** Full-screen views painted before the sheet in the same window. */
+        private void addPagesBelow(View sheet, Set<View> out) {
+            View child = sheet;
+            while (child != decor && child.getParent() instanceof ViewGroup parent) {
+                for (int i = 0; i < parent.indexOfChild(child); i++) {
+                    View page = parent.getChildAt(i);
+                    if (page.getVisibility() == View.VISIBLE && page instanceof ViewGroup
+                            && page.getWidth() >= decor.getWidth() * 0.9f && page.getHeight() >= decor.getHeight() * 0.5f) {
+                        out.add(page);
+                    }
+                }
+                child = parent;
+            }
+        }
+
+        private View plainContent() {
+            View compose = composeContent(decor);
+            if (compose != null && compose.getHeight() >= decor.getHeight() * 0.3f) return compose;
+            View content = decor.findViewById(android.R.id.content);
+            return content instanceof ViewGroup group && group.getChildCount() > 0
+                    && MediaSurfacePolicy.classifySubtree(group, null) != MediaSurfacePolicy.Mode.ACTIVE_VIDEO_SURFACE
+                    ? group.getChildAt(0) : null;
         }
 
         private void put(Map<Integer, Shape> byId, String name, Shape shape) {
@@ -267,6 +360,8 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private void collect(View view, Map<Integer, Shape> byId, Map<View, Shape> out) {
             if (view.getVisibility() != View.VISIBLE) return;
             Shape shape = byId.get(view.getId());
+            if (shape == null && byId.containsValue(Shape.SHEET)
+                    && PLAIN_SHEET.equals(view.getClass().getName())) shape = Shape.SHEET;
             // A card with no height is an empty stub: draw nothing until the host fills it.
             if (shape != null && (shape != Shape.CARD || view.getHeight() > 0)) {
                 out.put(view, shape);
@@ -309,7 +404,14 @@ public final class SheetChrome implements PageLifecycle.Listener {
         void close(boolean detaching) {
             decor.removeOnAttachStateChangeListener(this);
             ViewTreeObserver tree = decor.getViewTreeObserver();
-            if (tree.isAlive()) tree.removeOnGlobalLayoutListener(this);
+            if (tree.isAlive()) {
+                tree.removeOnGlobalLayoutListener(this);
+                tree.removeOnPreDrawListener(this);
+            }
+            blurPages(false);
+            pages.clear();
+            sheets.forEach(GlassLayer::remove);
+            sheets.clear();
             if (composed != null) GlassLayer.remove(composed);
             composed = null;
             styled.clear();

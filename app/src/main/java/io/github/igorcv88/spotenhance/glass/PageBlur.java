@@ -1,6 +1,8 @@
 package io.github.igorcv88.spotenhance.glass;
 
 import android.animation.ValueAnimator;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.view.View;
@@ -18,6 +20,7 @@ import java.util.WeakHashMap;
 public final class PageBlur {
     private static final float RADIUS_DP = 24f;
     private static final int FADE_MS = 220;
+    private static final float DIM = 0.72f;
     private static final Map<View, PageBlur> PAGES = new WeakHashMap<>();
 
     private final Set<Object> owners = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -65,6 +68,12 @@ public final class PageBlur {
     }
 
     public static RenderEffect effect(float radiusPx) {
-        return radiusPx < 1 ? null : RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP);
+        if (radiusPx < 1) return null;
+        // Darker and a little more colourful, so that white text stays readable over bright covers.
+        ColorMatrix tone = new ColorMatrix();
+        tone.setSaturation(1.25f);
+        tone.postConcat(new ColorMatrix(new float[]{DIM, 0, 0, 0, 0, 0, DIM, 0, 0, 0, 0, 0, DIM, 0, 0, 0, 0, 0, 1, 0}));
+        return RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(tone),
+                RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP));
     }
 }

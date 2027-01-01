@@ -28,8 +28,8 @@ public final class DrawerChrome {
     private int step;
     /** The host paints the panel black, which also keeps it from drawing the page behind it. */
     private final Map<View, Drawable> painted = new LinkedHashMap<>();
-    private static final int PANEL = 0x59101014;
-    private static final int SCRIM = 0x59000000;
+    private static final int PANEL = 0x40101014;
+    private static final int SCRIM = 0x26000000;
     private static final int HOST_SCRIM = 0xB3000000;
     private View drawer;
 
@@ -63,6 +63,11 @@ public final class DrawerChrome {
                 : Math.max(0, Math.min(1, bounds.left < 0 ? bounds.right / (float) bounds.width()
                 : (root.getWidth() - bounds.left) / (float) bounds.width()));
         show((int) Math.ceil(open * STEPS));
+        if (open == 0) return;
+        // The host pushes the page aside, which would leave nothing behind the glass.
+        for (View v = page; v != null && v != panel.getParent(); v = v.getParent() instanceof View parent ? parent : null) {
+            if (v.getTranslationX() != 0) v.setTranslationX(0);
+        }
     }
 
     private void show(int next) {
