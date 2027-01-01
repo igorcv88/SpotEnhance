@@ -4,10 +4,11 @@ package io.github.igorcv88.spotenhance.features.mix;
  * Result of analysing one local file.
  *
  * @param grid detected beats, or {@code null} when the track has no steady pulse
+ * @param camelot key such as {@code 8A}, or {@code null} when unclear
  * @param downbeat index, 0 to 3, of the first beat that starts a bar
  * @param low loudness below 200 Hz, one unsigned byte per {@code bucketMs}; the other bands match it
  */
-record TrackAnalysis(double durationMs, BeatGrid grid, int downbeat, int bucketMs, byte[] low, byte[] mid,
+record TrackAnalysis(double durationMs, BeatGrid grid, String camelot, int downbeat, int bucketMs, byte[] low, byte[] mid,
         byte[] high) {
     static final int BEATS_PER_BAR = 4;
     /** Dense, loud music scores about 0.15 on a correct grid; noise gives no grid at all. */

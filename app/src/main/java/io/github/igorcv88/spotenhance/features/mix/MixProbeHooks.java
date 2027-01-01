@@ -214,7 +214,7 @@ public final class MixProbeHooks {
 
     /**
      * The catalog has no data for local files; length, title and artist are in the URI itself,
-     * tempo, beats and waveform come from the file, key and cover are given as unknown.
+     * tempo, key, beats and waveform come from the file, the cover is given as unknown.
      */
     private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile,
             LocalAnalyses analyses)
@@ -289,7 +289,8 @@ public final class MixProbeHooks {
                 if (wanted == tempo.getDeclaringClass()) {
                     TrackAnalysis analysis = analysis(uri);
                     double bpm = analysis != null && analysis.hasBeats() ? analysis.grid().bpm() : 0;
-                    return tempo.newInstance(bpm, "", KEY_MODE_UNKNOWN, key.newInstance("", ""));
+                    String camelot = analysis != null && analysis.camelot() != null ? analysis.camelot() : "";
+                    return tempo.newInstance(bpm, "", KEY_MODE_UNKNOWN, key.newInstance(camelot, ""));
                 }
                 if (wanted == cover.getDeclaringClass()) {
                     return cover.newInstance(images.newInstance(List.of(), null, 1), null, null, null, null, null);

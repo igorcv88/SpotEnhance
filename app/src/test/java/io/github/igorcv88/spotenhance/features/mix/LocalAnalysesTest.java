@@ -14,7 +14,7 @@ import java.util.List;
 public final class LocalAnalysesTest {
     private static final String URI = "spotify:local:::Sentadinha+de+Mel+44k:165";
     private static final TrackAnalysis RESULT =
-            new TrackAnalysis(1000, null, 0, 20, new byte[50], new byte[50], new byte[50]);
+            new TrackAnalysis(1000, null, null, 0, 20, new byte[50], new byte[50], new byte[50]);
     private final List<String> analysed = new ArrayList<>();
 
     @Test

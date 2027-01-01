@@ -8,8 +8,8 @@ import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 
 /** Turns an analysis into Spotify's own beat and waveform objects. */
 final class LocalMixData {
-    /** Meaning unknown: no reader of this number was found in the app. */
-    private static final int WAVEFORM_HEADER = 1;
+    /** Catalog waveforms say 44100 here, presumably the sample rate. */
+    private static final int WAVEFORM_RATE = 44100;
 
     private final Constructor<?> beats;
     private final Constructor<?> beat;
@@ -30,7 +30,7 @@ final class LocalMixData {
     /** Returns null for beats when the track has none worth showing. */
     Object create(Class<?> wanted, TrackAnalysis analysis) throws ReflectiveOperationException {
         if (wanted == waveform.getDeclaringClass()) {
-            return waveform.newInstance(WAVEFORM_HEADER, analysis.bucketMs(), levels(analysis.low()),
+            return waveform.newInstance(WAVEFORM_RATE, analysis.bucketMs(), levels(analysis.low()),
                     levels(analysis.mid()), levels(analysis.high()));
         }
         if (!analysis.hasBeats()) return null;

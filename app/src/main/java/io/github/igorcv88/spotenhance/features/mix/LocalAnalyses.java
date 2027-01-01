@@ -63,7 +63,7 @@ final class LocalAnalyses {
             BeatGrid grid = result.grid();
             log.accept("analysed in " + (System.nanoTime() - start) / 1_000_000 + " ms: "
                     + (grid == null ? "no beats" : grid + " downbeat=" + result.downbeat())
-                    + ", " + result.low().length + " buckets of " + result.bucketMs() + " ms");
+                    + ", key " + result.camelot() + ", " + result.low().length + " buckets of " + result.bucketMs() + " ms");
             return result;
         } catch (Exception | LinkageError | OutOfMemoryError failure) {
             log.accept("analysis failed: " + failure);

@@ -25,6 +25,7 @@ final class TrackAnalyzer {
     private final int sampleRate;
     private final double lowPass;
     private final BandWaveform waveform;
+    private final KeyDetector key;
     private float[] onsets = new float[ENVELOPE_RATE * 60];
     private float[] basses = new float[ENVELOPE_RATE * 60];
     private int hops;
@@ -43,6 +44,7 @@ final class TrackAnalyzer {
         this.sampleRate = sampleRate;
         this.lowPass = 1 - Math.exp(-2 * Math.PI * 150 / sampleRate);
         this.waveform = new BandWaveform(sampleRate);
+        this.key = new KeyDetector(sampleRate);
         this.nextHop = hopEnd(1);
     }
 
@@ -55,6 +57,7 @@ final class TrackAnalyzer {
         for (int i = 0; i < count; i++) {
             float sample = mono[i];
             waveform.add(sample);
+            key.add(sample);
             low += lowPass * (sample - low);
             fullEnergy += sample * sample;
             lowEnergy += low * low;
@@ -86,7 +89,7 @@ final class TrackAnalyzer {
 
     TrackAnalysis finish() {
         BeatGrid grid = findGrid();
-        return new TrackAnalysis(frames * 1000.0 / sampleRate, grid, grid == null ? 0 : findDownbeat(grid),
+        return new TrackAnalysis(frames * 1000.0 / sampleRate, grid, key.camelot(), grid == null ? 0 : findDownbeat(grid),
                 waveform.bucketMs(), waveform.low(), waveform.mid(), waveform.high());
     }
 
