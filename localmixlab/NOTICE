@@ -1,0 +1,14 @@
+LocalMixLab
+Copyright 2026 Igor (igorcv88)
+
+An experiment for mixing the user's own audio files. It is not affiliated with, endorsed by or
+sponsored by Spotify AB, and neither reads nor changes anything in the Spotify app.
+
+License: GNU General Public License, version 3 only (GPL-3.0-only). See LICENSE.
+
+Third-party components
+----------------------
+Gradle Wrapper (gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar)
+  License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+JUnit 4 (EPL 1.0), Robolectric (MIT) and org.json are used by tests only and are not in the APK.

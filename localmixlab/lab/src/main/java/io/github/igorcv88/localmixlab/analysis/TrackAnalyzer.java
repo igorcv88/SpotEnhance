@@ -1,0 +1,229 @@
+package io.github.igorcv88.localmixlab.analysis;
+
+import java.util.Arrays;
+
+/**
+ * Streaming analysis of mono PCM. Memory is fixed by {@link #MAX_ENVELOPE} and
+ * {@link Waveform#MAX_BUCKETS}: samples are never kept.
+ *
+ * <p>Method: energy rises (full band plus low band) sampled at 400 Hz form an onset envelope. Its
+ * autocorrelation gives the beat period, and a weighted line fitted through the onsets nearest to
+ * the predicted beats refines period and offset, starting from the 16 clearest beats. The grid is
+ * constant, so music whose tempo drifts gets a low confidence and needs manual correction.</p>
+ */
+public final class TrackAnalyzer {
+    static final int ENVELOPE_RATE = 400;
+    /** Beats are read from the first 20 minutes; the waveform covers the whole track. */
+    static final int MAX_ENVELOPE = 20 * 60 * ENVELOPE_RATE;
+    private static final int MIN_ENVELOPE = 4 * ENVELOPE_RATE;
+    private static final double MIN_TEMPO = 60;
+    private static final double MAX_TEMPO = 200;
+    private static final double RELEASE = Math.exp(-1000.0 / ENVELOPE_RATE / 30.0);
+    private static final double FLOOR = 1e-6;
+    private static final int SEED_BEATS = 16;
+
+    private final int sampleRate;
+    private final double lowPass;
+    private final Waveform waveform = new Waveform();
+    private float[] onsets = new float[ENVELOPE_RATE * 60];
+    private int hops;
+    private long frames;
+    private long nextHop;
+    private long closedHops;
+    private int inHop;
+    private double low;
+    private double fullEnergy;
+    private double lowEnergy;
+    private double fullEnvelope = FLOOR;
+    private double lowEnvelope = FLOOR;
+
+    public TrackAnalyzer(int sampleRate) {
+        if (sampleRate < 4000) throw new IllegalArgumentException("Unsupported sample rate " + sampleRate);
+        this.sampleRate = sampleRate;
+        this.lowPass = 1 - Math.exp(-2 * Math.PI * 150 / sampleRate);
+        this.nextHop = hopEnd(1);
+    }
+
+    /** Hops are not a whole number of samples at 44.1 kHz; computing each end avoids drift. */
+    private long hopEnd(long hop) {
+        return hop * sampleRate / ENVELOPE_RATE;
+    }
+
+    public void add(float[] mono, int count) {
+        for (int i = 0; i < count; i++) {
+            float sample = mono[i];
+            waveform.add(sample);
+            low += lowPass * (sample - low);
+            fullEnergy += sample * sample;
+            lowEnergy += low * low;
+            inHop++;
+            if (++frames == nextHop) closeHop();
+        }
+    }
+
+    private void closeHop() {
+        double full = fullEnergy / inHop;
+        double bass = lowEnergy / inHop;
+        fullEnergy = lowEnergy = 0;
+        inHop = 0;
+        if (hops < MAX_ENVELOPE) {
+            if (hops == onsets.length) {
+                onsets = Arrays.copyOf(onsets, Math.min(MAX_ENVELOPE, onsets.length * 2));
+            }
+            double nextFull = Math.max(FLOOR, Math.max(full, fullEnvelope * RELEASE));
+            double nextBass = Math.max(FLOOR, Math.max(bass, lowEnvelope * RELEASE));
+            onsets[hops++] = (float) (Math.max(0, Math.log(nextFull / fullEnvelope))
+                    + Math.max(0, Math.log(nextBass / lowEnvelope)));
+            fullEnvelope = nextFull;
+            lowEnvelope = nextBass;
+        }
+        nextHop = hopEnd(++closedHops + 1);
+    }
+
+    public TrackAnalysis finish() {
+        return new TrackAnalysis(frames * 1000.0 / sampleRate, findGrid(), waveform.toBytes(),
+                waveform.framesPerBucket() * 1000.0 / sampleRate);
+    }
+
+    private BeatGrid findGrid() {
+        if (hops < MIN_ENVELOPE) return null;
+        float[] smooth = smooth();
+        double period = findPeriod(smooth);
+        return period == 0 ? null : fit(smooth, period);
+    }
+
+    /** Triangular ±2 hop (5 ms) smoothing, so periods between two hops still line up. */
+    private float[] smooth() {
+        float[] out = new float[hops];
+        for (int i = 0; i < hops; i++) {
+            out[i] = (3 * at(onsets, i) + 2 * (at(onsets, i - 1) + at(onsets, i + 1))
+                    + at(onsets, i - 2) + at(onsets, i + 2)) / 9f;
+        }
+        return out;
+    }
+
+    private float at(float[] values, int index) {
+        return index < 0 || index >= hops ? 0f : values[index];
+    }
+
+    private double findPeriod(float[] x) {
+        double mean = 0;
+        for (float v : x) mean += v;
+        mean /= x.length;
+        int min = (int) Math.floor(60.0 * ENVELOPE_RATE / MAX_TEMPO) - 2;
+        int max = (int) Math.ceil(60.0 * ENVELOPE_RATE / MIN_TEMPO) + 2;
+        double zero = correlate(x, mean, 0);
+        if (zero <= 0) return 0;
+        double[] r = new double[max + 1];
+        for (int lag = min; lag <= max; lag++) r[lag] = correlate(x, mean, lag) / zero;
+
+        int best = min + 1;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (int lag = min + 1; lag < max; lag++) {
+            double octaves = Math.log(60.0 * ENVELOPE_RATE / lag / 120) / Math.log(2);
+            double score = r[lag] * Math.exp(-0.5 * octaves * octaves);
+            if (score > bestScore) {
+                bestScore = score;
+                best = lag;
+            }
+        }
+        if (r[best] < 0.05) return 0;
+        // Every multiple of the beat correlates too; take the half while it is as strong.
+        while (best / 2 > min) {
+            int half = best / 2;
+            for (int lag = half - 2; lag <= half + 2; lag++) {
+                if (lag > min && r[lag] > r[half]) half = lag;
+            }
+            if (r[half] < 0.8 * r[best]) break;
+            best = half;
+        }
+        return best + vertex(r[best - 1], r[best], r[best + 1]);
+    }
+
+    private static double correlate(float[] x, double mean, int lag) {
+        double sum = 0;
+        for (int i = lag; i < x.length; i++) sum += (x[i] - mean) * (x[i - lag] - mean);
+        return sum / (x.length - lag);
+    }
+
+    /** Offset of a parabola's peak from its middle sample. */
+    private static double vertex(double left, double middle, double right) {
+        double curve = left - 2 * middle + right;
+        return curve >= 0 ? 0 : Math.max(-0.5, Math.min(0.5, 0.5 * (left - right) / curve));
+    }
+
+    private BeatGrid fit(float[] x, double period) {
+        double anchor = seed(x, period);
+        int reach = SEED_BEATS;
+        int all = (int) Math.ceil(hops / period) + 1;
+        while (true) {
+            double w = 0, wk = 0, wt = 0, wkk = 0, wkt = 0;
+            int window = (int) Math.max(3, Math.round(period * 0.08));
+            for (int k = -reach; k <= reach; k++) {
+                int peak = peakNear(x, anchor + k * period, window);
+                if (peak < 0) continue;
+                double weight = x[peak];
+                double time = peak + vertex(at(x, peak - 1), x[peak], at(x, peak + 1));
+                w += weight;
+                wk += weight * k;
+                wt += weight * time;
+                wkk += weight * k * k;
+                wkt += weight * k * time;
+            }
+            double spread = w * wkk - wk * wk;
+            if (spread <= 0) return null;
+            double slope = (w * wkt - wk * wt) / spread;
+            // A fit that leaves the detected tempo followed noise instead of beats.
+            if (Math.abs(slope / period - 1) > 0.02) return null;
+            anchor = (wt - slope * wk) / w;
+            period = slope;
+            if (reach >= all) break;
+            reach = Math.min(all, reach * 2);
+        }
+        double bpm = 60.0 * ENVELOPE_RATE / period;
+        if (bpm < BeatGrid.MIN_BPM || bpm > BeatGrid.MAX_BPM) return null;
+        double first = anchor - Math.floor(anchor / period) * period;
+        // A beat at the very start can land a fraction before zero; do not skip to the next one.
+        if (period - first < 2) first = 0;
+        return new BeatGrid(bpm, first * 1000 / ENVELOPE_RATE, confidence(first, period));
+    }
+
+    /** Start of the 16-beat stretch with the strongest onsets on a grid of {@code period}. */
+    private double seed(float[] x, double period) {
+        int span = (int) Math.ceil(period * (SEED_BEATS - 1));
+        double best = -1;
+        int start = 0;
+        for (int i = 0; i == 0 || i + span < x.length; i++) {
+            double sum = 0;
+            for (int k = 0; k < SEED_BEATS; k++) sum += at(x, (int) Math.round(i + k * period));
+            if (sum > best) {
+                best = sum;
+                start = i;
+            }
+        }
+        return start;
+    }
+
+    private int peakNear(float[] x, double centre, int window) {
+        int from = Math.max(0, (int) Math.round(centre) - window);
+        int to = Math.min(x.length - 1, (int) Math.round(centre) + window);
+        int best = -1;
+        for (int i = from; i <= to; i++) {
+            if (x[i] > 0 && (best < 0 || x[i] > x[best])) best = i;
+        }
+        return best;
+    }
+
+    /** Onset energy within 10 ms of a beat, above what an unrelated grid would collect. */
+    private double confidence(double first, double period) {
+        double on = 0, total = 0;
+        for (int i = 0; i < hops; i++) {
+            double phase = (i - first) / period;
+            double distance = Math.abs(phase - Math.rint(phase)) * period;
+            total += onsets[i];
+            if (distance <= 4) on += onsets[i];
+        }
+        double chance = Math.min(0.9, 9 / period);
+        return total == 0 ? 0 : (on / total - chance) / (1 - chance);
+    }
+}
