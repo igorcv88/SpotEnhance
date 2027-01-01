@@ -8,23 +8,27 @@ import java.util.Map;
  */
 public final class MixHookAllowlist {
     /** Descriptor to whether the hook may change the host's arguments or result. */
-    private static final Map<String, Boolean> TARGETS = Map.of(
-            "Lp/dd8;->d0(Lcom/spotify/player/esperanto/proto/EsSignalRequest$SignalRequest;Lp/uxo;)Ljava/lang/Object;",
-            true,
-            "Lp/enh0;-><init>(Ljava/lang/String;ILjava/lang/String;Lp/i0r1;ZLjava/util/List;Ljava/util/Map;Lp/ltb1;Ljava/lang/String;ZZZZLp/xkf1;Lp/xkf1;Lp/z1p0;Lp/bl40;)V",
-            true,
-            "Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;",
-            true,
-            "Lp/dd8;->p(Lcom/spotify/automix/esperanto/proto/EsAutomix$GetComputedTransitionsRequest;Lp/uxo;)Ljava/lang/Object;",
-            true,
-            "Lp/p6j0;->k(Ljava/lang/Throwable;)V",
-            false,
-            "Lp/pl40;-><init>(Lp/cl40;ZLjava/lang/String;Lp/br70;Lp/y620;Lp/y620;Ljava/util/Map;)V",
-            false,
-            "Lp/km40;->d(Ljava/lang/String;Lp/zl40;)Lp/hm40;",
-            true,
-            "Lcom/spotify/player/model/AutoValue_PlayerState$Builder;->build()Lcom/spotify/player/model/PlayerState;",
-            false);
+    private static final Map<String, Boolean> TARGETS = Map.ofEntries(
+            Map.entry("Lp/dd8;->d0(Lcom/spotify/player/esperanto/proto/EsSignalRequest$SignalRequest;Lp/uxo;)Ljava/lang/Object;",
+                    true),
+            Map.entry("Lp/enh0;-><init>(Ljava/lang/String;ILjava/lang/String;Lp/i0r1;ZLjava/util/List;Ljava/util/Map;Lp/ltb1;Ljava/lang/String;ZZZZLp/xkf1;Lp/xkf1;Lp/z1p0;Lp/bl40;)V",
+                    true),
+            Map.entry("Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;",
+                    true),
+            Map.entry("Lp/dd8;->p(Lcom/spotify/automix/esperanto/proto/EsAutomix$GetComputedTransitionsRequest;Lp/uxo;)Ljava/lang/Object;",
+                    true),
+            Map.entry("Lp/p6j0;->k(Ljava/lang/Throwable;)V",
+                    false),
+            Map.entry("Lp/pl40;-><init>(Lp/cl40;ZLjava/lang/String;Lp/br70;Lp/y620;Lp/y620;Ljava/util/Map;)V",
+                    false),
+            Map.entry("Lp/km40;->d(Ljava/lang/String;Lp/zl40;)Lp/hm40;",
+                    true),
+            Map.entry("Lcom/spotify/player/model/AutoValue_PlayerState$Builder;->build()Lcom/spotify/player/model/PlayerState;",
+                    false),
+            Map.entry("Lp/yto;->d(Lcom/spotify/player/esperanto/proto/EsPlay$PlayRequest;)Lio/reactivex/rxjava3/core/Single;",
+                    false),
+            Map.entry("Lp/dd8;->M(Lcom/spotify/player/esperanto/proto/EsPlay$PlayRequest;Lp/uxo;)Ljava/lang/Object;",
+                    false));
 
     private MixHookAllowlist() {}
 

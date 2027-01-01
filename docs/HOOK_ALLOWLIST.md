@@ -43,10 +43,11 @@ Decisão do usuário em 2026-12-31: hooks no Mix são permitidos **somente para 
 | `p.dd8#d0(SignalRequest, …)` | altera o argumento do sinal `automix-preview`; qualquer outro sinal passa intacto | Teste: trocar a segunda faixa da prévia por essa faixa local. Par que já contém faixa local não é trocado. |
 | `p.dd8#p(GetComputedTransitionsRequest, …)` | completa a resposta só quando o par tem faixa local e a duração veio zerada | Dar ao editor um trecho inicial (4 compassos no BPM conhecido, ou 8 s). Registra até 40 mensagens por execução. |
 | `p.km40#d(uri, tipo)` | substitui o resultado vazio só para URI `spotify:local:` e só para duração, identidade, tempo/tom, capa, batidas e forma de onda | Informar duração, título e artista que já estão na URI; BPM, tom, batidas e forma de onda calculados no telefone a partir do arquivo; capa como desconhecida; os demais dados ausentes são apenas registrados. Vale em qualquer tela que peça esse dado para uma faixa local. |
-| `p.enh0#<init>` (item de playlist) | troca o mapa de metadados só quando a URI do item é `spotify:local:` | Remover `not-mixable` e `not-mixable.reason`, para o editor abrir no par. |
+| `p.enh0#<init>` (item de playlist) | troca o mapa de metadados só quando o item é `spotify:local:` ou tem uma transição nossa guardada no telefone | Remover `not-mixable` e `not-mixable.reason`, para o editor abrir no par; mostrar a transição guardada (`automix.auto_transition_recipe`). |
 | `p.pl40#<init>` | somente leitura | Obter o cliente do próprio Spotify para pedir antes as batidas e a onda da música do catálogo que forma par com um arquivo local (os mesmos dados que o editor pede em seguida). |
+| `p.yto#d(PlayRequest)`, `p.dd8#M(PlayRequest, …)` | somente leitura | Registrar como uma playlist é entregue ao player, para aplicar transições com faixa local na reprodução normal. |
 | `p.p6j0#k(Throwable)` | somente leitura | Registrar o motivo quando o editor mostra a tela de erro. |
-| `p.orh0#v(playlist, item, sinal, dados, …)` | devolve falha para `set-transition` quando o item ou a receita contém faixa local; o resto passa intacto | Impedir que a transição de uma faixa local seja gravada na playlist oficial. |
+| `p.orh0#v(playlist, item, sinal, …)` | responde no lugar do Spotify só para `set-transition` de um par com faixa local | Guardar a transição no telefone (arquivo privado do Spotify) em vez de gravar na playlist oficial; se não der para guardar, responder com falha. |
 
 A proteção do salvamento é instalada antes do desbloqueio; se qualquer hook falhar, todos são removidos. Limite conhecido: remover uma transição pelo item de catálogo vizinho não cita a faixa local e não é bloqueado.
 

@@ -1,12 +1,18 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
+import io.github.igorcv88.spotenhance.features.mix.LocalMixGate.Save;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -20,7 +26,19 @@ public final class LocalMixGateTest {
             Map.of("not-mixable", "true", "not-mixable.reason", "entity-kind", "item.speed", "1.0");
 
     private final List<String> log = new ArrayList<>();
-    private final LocalMixGate gate = new LocalMixGate(log::add);
+    private File file;
+    private LocalRecipes recipes;
+    private LocalMixGate gate;
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    @Before
+    public void setUp() {
+        file = new File(folder.getRoot(), "recipes");
+        recipes = new LocalRecipes(() -> file);
+        gate = new LocalMixGate(log::add, recipes);
+    }
 
     @Test
     public void removesTheMarkFromLocalItemsOnly() {
@@ -44,30 +62,59 @@ public final class LocalMixGateTest {
         assertTrue(log.get(0).contains("not-mixable.reason=entity-kind"));
     }
 
-    @Test
-    public void blocksSavingATransitionThatNamesALocalTrack() {
-        byte[] raw = ("\n\u0010" + LOCAL).getBytes(StandardCharsets.UTF_8);
-        assertTrue(gate.blocksSave("set-transition", "other", raw));
-        for (String prefix : List.of("", "a", "ab")) {
-            byte[] encoded = ("\nx" + Base64.getEncoder().encodeToString(
-                    (prefix + LOCAL).getBytes(StandardCharsets.UTF_8))).getBytes(StandardCharsets.UTF_8);
-            assertTrue(gate.blocksSave("set-transition", "other", encoded));
-        }
+    private static byte[] saving(String recipe) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        WireFormat.writeVarint(out, 10);
+        WireFormat.writeVarint(out, recipe.length());
+        out.writeBytes(recipe.getBytes(StandardCharsets.UTF_8));
+        return out.toByteArray();
+    }
+
+    private static String recipe(String text) {
+        return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
-    public void blocksEveryTransitionChangeOnALocalItem() {
+    public void keepsATransitionThatNamesALocalTrackOnThePhone() {
+        for (String prefix : List.of("", "a", "ab")) {
+            String recipe = recipe(prefix + LOCAL);
+            assertEquals(Save.KEPT, gate.save("set-transition", "row2", saving(recipe)));
+            assertEquals(recipe, new LocalRecipes(() -> file).get("row2"));
+        }
+        assertEquals("shown again on the item it starts from", Map.of("a", "b", LocalMixGate.RECIPE, recipe("ab" + LOCAL)),
+                gate.unlock("row2", TRACK, Map.of("a", "b")));
+        assertNull(gate.unlock("row3", TRACK, Map.of("a", "b")));
+    }
+
+    @Test
+    public void removingAKeptTransitionStaysOnThePhone() {
+        gate.save("set-transition", "row2", saving(recipe(LOCAL)));
+        assertEquals(Save.KEPT, gate.save("set-transition", "row2", null));
+        assertNull(recipes.get("row2"));
+        assertEquals("nothing of ours is left to remove", Save.PASS_ON, gate.save("set-transition", "row2", null));
+    }
+
+    @Test
+    public void everyTransitionChangeOnALocalItemStaysOnThePhone() {
         gate.unlock("row1", LOCAL, Map.of());
-        assertTrue(gate.blocksSave("set-transition", "row1", null));
+        assertEquals(Save.KEPT, gate.save("set-transition", "row1", null));
+    }
+
+    @Test
+    public void reportsAFailedSaveInsteadOfWritingToThePlaylist() {
+        file = new File(folder.getRoot(), "missing/recipes");
+        assertEquals(Save.FAILED, gate.save("set-transition", "row2", saving(recipe(LOCAL))));
+        file = null;
+        assertEquals(Save.FAILED, gate.save("set-transition", "row2", saving(recipe(LOCAL))));
+        assertNull(gate.unlock("row2", TRACK, Map.of()));
     }
 
     @Test
     public void letsCatalogTransitionsAndOtherSignalsThrough() {
-        byte[] catalog = Base64.getEncoder().encode(TRACK.getBytes(StandardCharsets.UTF_8));
-        gate.unlock("row1", LOCAL, BLOCKED);
-        assertFalse(gate.blocksSave("set-transition", "row2", catalog));
-        assertFalse(gate.blocksSave("set-transition", "row2", null));
-        assertFalse(gate.blocksSave("set-transition", null, null));
-        assertFalse(gate.blocksSave("other-signal", "row1", LOCAL.getBytes(StandardCharsets.UTF_8)));
+        gate.save("set-transition", "row2", saving(recipe(LOCAL)));
+        assertEquals(Save.PASS_ON, gate.save("set-transition", "row2", saving(recipe(TRACK))));
+        assertNull("the catalog pair replaced ours", recipes.get("row2"));
+        assertEquals(Save.PASS_ON, gate.save("set-transition", null, null));
+        assertEquals(Save.PASS_ON, gate.save("other-signal", "row1", LOCAL.getBytes(StandardCharsets.UTF_8)));
     }
 }

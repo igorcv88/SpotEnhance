@@ -1,9 +1,11 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
 import android.app.AndroidAppHelper;
+import android.content.Context;
 import android.os.Looper;
 import android.os.SystemClock;
 
+import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -31,6 +33,8 @@ public final class MixProbeHooks {
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
     public static final String TRACK_DATA_SOURCE = "mix.trackDataSource";
+    public static final String PLAY = "mix.play";
+    public static final String PLAY_DIRECT = "mix.playDirect";
     public static final String PAGE_FAILED = "mix.pageFailed";
     /** What Spotify's own parser uses when the mode is not given; 0 is invalid and crashes it. */
     private static final int KEY_MODE_UNKNOWN = 3;
@@ -40,6 +44,7 @@ public final class MixProbeHooks {
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
     private static final int ITEM_METADATA = 6;
+    private static final String RECIPES_FILE = "spotenhance-mix.properties";
     private static final String SURFACE = "mixprobe";
 
     private MixProbeHooks() {}
@@ -57,9 +62,13 @@ public final class MixProbeHooks {
         try {
             MixPreviewProbe probe = new MixPreviewProbe(
                     line -> ModuleLog.info("Mix probe: " + line), SystemClock::elapsedRealtime);
-            installed.add(hook(loader, profile, PLAYER_STATE, false, stateObserver(loader, profile, probe)));
+            PlaybackLog playback = new PlaybackLog(line -> ModuleLog.info("Mix probe: " + line));
+            installed.add(hook(loader, profile, PLAYER_STATE, false, stateObserver(loader, profile, probe, playback)));
+            installed.add(hook(loader, profile, PLAY, false, playObserver(loader, profile, playback)));
+            installed.add(hook(loader, profile, PLAY_DIRECT, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe)));
-            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line));
+            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line),
+                    new LocalRecipes(MixProbeHooks::recipesFile));
             // The save guard goes first: the editor must never open for a local pair without it.
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
@@ -98,7 +107,12 @@ public final class MixProbeHooks {
     }
 
     private static XC_MethodHook stateObserver(ClassLoader loader, ReflectionProfile profile,
-            MixPreviewProbe probe) throws ReflectiveOperationException {
+            MixPreviewProbe probe, PlaybackLog playbackLog) throws ReflectiveOperationException {
+        Method uid = method(profile, "artwork.trackUid", loader);
+        Method provider = method(profile, "mix.trackProvider", loader);
+        Method next = method(profile, "mix.nextTracks", loader);
+        Method contextMetadata = method(profile, "mix.contextMetadata", loader);
+        Method revision = method(profile, "mix.queueRevision", loader);
         Method track = method(profile, "artwork.currentTrack", loader);
         Method present = method(profile, "artwork.trackPresent", loader);
         Method value = method(profile, "artwork.trackValue", loader);
@@ -123,13 +137,48 @@ public final class MixProbeHooks {
                             + " buffering=" + buffering.invoke(state);
                     probe.onPlayerState((String) context.invoke(state), (String) uri.invoke(current), playback,
                             metadata.invoke(current) instanceof Map<?, ?> map ? map : null);
+                    List<?> upcoming = (List<?>) next.invoke(state);
+                    List<PlaybackLog.Track> shown = new ArrayList<>();
+                    shown.add(describe(current));
+                    for (Object item : upcoming.subList(0, Math.min(PlaybackLog.SHOWN_TRACKS, upcoming.size()))) {
+                        shown.add(describe(item));
+                    }
+                    playbackLog.onState((String) context.invoke(state), (Map<?, ?>) contextMetadata.invoke(state),
+                            (String) revision.invoke(state), upcoming.size(), shown);
                 } catch (Throwable unreadable) {
                     // States are frequent; one line is enough to explain a silent probe.
                     if (!failed) ModuleLog.error("Mix probe: player state unreadable", unreadable);
                     failed = true;
                 }
             }
+
+            private PlaybackLog.Track describe(Object item) throws ReflectiveOperationException {
+                return new PlaybackLog.Track((String) uri.invoke(item), (String) uid.invoke(item),
+                        (String) provider.invoke(item), (Map<?, ?>) metadata.invoke(item));
+            }
         };
+    }
+
+    private static XC_MethodHook playObserver(ClassLoader loader, ReflectionProfile profile, PlaybackLog playback)
+            throws ReflectiveOperationException {
+        Method bytes = method(profile, "mix.messageBytes", loader);
+        return new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                // A resumed coroutine passes the method again without a request.
+                if (param.args[0] == null) return;
+                try {
+                    playback.onPlay((byte[]) bytes.invoke(param.args[0]));
+                } catch (Throwable unreadable) {
+                    ModuleLog.error("Mix probe: play request unreadable", unreadable);
+                }
+            }
+        };
+    }
+
+    private static File recipesFile() {
+        Context app = AndroidAppHelper.currentApplication();
+        return app == null ? null : new File(app.getFilesDir(), RECIPES_FILE);
     }
 
     private static XC_MethodHook signalEditor(ClassLoader loader, ReflectionProfile profile,
@@ -345,6 +394,7 @@ public final class MixProbeHooks {
             throws ReflectiveOperationException {
         Method bytes = method(profile, "mix.bytes", loader);
         Constructor<?> failed = (Constructor<?>) profile.resolveMethod("mix.failedResult", loader);
+        Constructor<?> succeeded = (Constructor<?>) profile.resolveMethod("mix.succeededResult", loader);
         Constructor<?> reason = (Constructor<?>) profile.resolveMethod("mix.failure", loader);
         return new XC_MethodHook() {
             @Override
@@ -352,10 +402,12 @@ public final class MixProbeHooks {
                 String signal = (String) param.args[2];
                 if (!LocalMixGate.SAVE_SIGNAL.equals(signal)) return;
                 Object payload = param.args[3];
-                if (gate.blocksSave(signal, (String) param.args[1],
+                // Spotify's own result types; the callers only look at success or failure.
+                switch (gate.save(signal, (String) param.args[1],
                         payload == null ? null : (byte[]) bytes.invoke(payload))) {
-                    // The result type Spotify itself returns when a playlist change fails.
-                    param.setResult(failed.newInstance(reason.newInstance("Not saved: local track", -1)));
+                    case KEPT -> param.setResult(succeeded.newInstance(List.of()));
+                    case FAILED -> param.setResult(failed.newInstance(reason.newInstance("Not saved: local track", -1)));
+                    case PASS_ON -> { }
                 }
             }
         };

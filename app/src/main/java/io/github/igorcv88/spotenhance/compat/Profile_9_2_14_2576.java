@@ -102,6 +102,16 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lio/reactivex/rxjava3/core/Observable;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
         putMethod(m, "mix.dispose", "Lio/reactivex/rxjava3/disposables/Disposable;->dispose()V");
         putMethod(m, "mix.readAnswer", "Lp/im40;->a(Ljava/lang/Class;Ljava/lang/String;)Lp/hm40;");
+        putMethod(m, "mix.play",
+                "Lp/yto;->d(Lcom/spotify/player/esperanto/proto/EsPlay$PlayRequest;)Lio/reactivex/rxjava3/core/Single;");
+        putMethod(m, "mix.playDirect",
+                "Lp/dd8;->M(Lcom/spotify/player/esperanto/proto/EsPlay$PlayRequest;Lp/uxo;)Ljava/lang/Object;");
+        putMethod(m, "mix.nextTracks", "Lcom/spotify/player/model/PlayerState;->nextTracks()Lp/b6c0;");
+        putMethod(m, "mix.contextMetadata", "Lcom/spotify/player/model/PlayerState;->contextMetadata()Lp/j6c0;");
+        putMethod(m, "mix.queueRevision", "Lcom/spotify/player/model/PlayerState;->queueRevision()Ljava/lang/String;");
+        putMethod(m, "mix.trackProvider",
+                "Lcom/spotify/player/model/ContextTrack;->provider()Ljava/lang/String;");
+        putMethod(m, "mix.succeededResult", "Lp/faa1;-><init>(Ljava/lang/Object;)V");
         putMethod(m, "mix.pageFailed", "Lp/p6j0;->k(Ljava/lang/Throwable;)V");
         putMethod(m, "mix.editorPage", "Lp/oup0;->e()V");
         putMethod(m, "mix.messageBytes", "Lp/r7;->toByteArray()[B");
