@@ -1,5 +1,8 @@
 # Independent local audio work
 
+> X1 and X2 are implemented in `localmixlab/`, X3 tooling in `tools/x3/`. What is verified and what
+> still needs the phone is listed in `localmixlab/README.md`. The text below is the original brief.
+
 From the repository root run `python -m unittest discover -s tools/x0`. Run `python tools/x0/generate_synthetic_fixtures.py` in a fresh output directory using the absolute script path to create fixtures. Existing same-name files there are replaced.
 
 X1 should analyze user-selected SAF files off the main thread. Compare BPM and beat offsets against the synthetic clicks, bound waveform memory, cache by hash and allow manual correction. Clicks cannot validate key detection.
