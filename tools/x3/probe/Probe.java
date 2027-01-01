@@ -3,6 +3,7 @@ package io.github.igorcv88.localmixlab.probe;
 import android.content.res.AssetFileDescriptor;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
+import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.os.ParcelFileDescriptor;
@@ -136,11 +137,37 @@ public final class Probe {
             BeatGrid grid = result.grid();
             check(grid != null && Math.abs(grid.bpm() - bpm) < 0.05,
                     file.getName() + " BPM " + bpm + " -> " + (grid == null ? "none" : grid.bpm()));
-            check(grid != null && Math.abs(grid.firstBeatMs() - first) < 5,
-                    file.getName() + " first beat " + first + " -> " + (grid == null ? "none" : grid.firstBeatMs()));
+            // An AAC encoder may put padding before the audio. The mix plays the same decoded
+            // stream, so the beat must match the click found there, not the one encoded.
+            double heard = firstClickMs(file);
+            System.out.printf("      %s first click encoded at %.1f ms, decoded at %.1f ms, signalled padding %s%n",
+                    file.getName(), first, heard, padding(file));
+            check(grid != null && Math.abs(grid.firstBeatMs() - heard) < 5,
+                    file.getName() + " first beat " + heard + " -> " + (grid == null ? "none" : grid.firstBeatMs()));
             System.out.println("      " + SECONDS + " s analysed in "
                     + (SystemClock.elapsedRealtime() - started) + " ms, duration " + result.durationMs());
             return result;
+        }
+    }
+
+    /** First sample above a quarter of full scale; the clicks start at 0.73. */
+    private static double firstClickMs(File file) throws Exception {
+        float[] mono = decode(file, 0, 2);
+        for (int i = 0; i < mono.length; i++) {
+            if (Math.abs(mono[i]) > 0.25f) return i * 1000.0 / RATE;
+        }
+        return Double.NaN;
+    }
+
+    private static String padding(File file) throws Exception {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(file.getPath());
+            MediaFormat format = extractor.getTrackFormat(0);
+            return format.containsKey(MediaFormat.KEY_ENCODER_DELAY)
+                    ? format.getInteger(MediaFormat.KEY_ENCODER_DELAY) + " frames" : "none";
+        } finally {
+            extractor.release();
         }
     }
 

@@ -34,10 +34,10 @@ Playback stops when the app leaves the screen.
 
 ## Status
 
-| Stage | Verified on the computer | Still open |
+| Stage | Verified | Still open |
 |---|---|---|
-| X1 | BPM and every beat offset of the 90, 120 and 150 BPM click tracks; 22.05, 44.1 and 48 kHz; noise, silence, cache and correction | Real music; the phone's own decoders (`../tools/x3/probe/run.sh`) |
-| X2 | Rendered beats of both tracks within 1 ms in the overlap; resuming mid-mix; plans reopened by a new activity from disk | **Listening on the device**; killing the real process and reopening |
+| X1 | BPM and every beat offset of the 90, 120 and 150 BPM click tracks; 22.05, 44.1 and 48 kHz; noise, silence, cache and correction. On the SM-S938B: WAV and AAC click tracks through its own decoders | Real music |
+| X2 | Rendered beats of both tracks within 1 ms in the overlap; resuming mid-mix; plans reopened by a new activity from disk. On the SM-S938B: exact seeking, and mixes rendered over 50 times faster than real time | **Listening on the device**; killing the real process and reopening |
 | X3 | Missing, withdrawn and changed files and the thermal rule, with simulated providers and sensors | The same on the phone; battery; **five matched Perfetto runs, so there is no p95 or p99 yet** |
 
 Until the open items are done, X2 and X3 do not meet their acceptance criteria and the experiment
@@ -45,7 +45,8 @@ stays separate. No CI job builds this project.
 
 ## Finishing X2 and X3 on the phone
 
-1. `../tools/x3/probe/run.sh`: silent check of decoding, seeking, analysis and rendering speed.
+1. `../tools/x3/probe/run.sh`: silent check of decoding, seeking, analysis and rendering speed. Passed on the
+   SM-S938B on 2026-12-31.
 2. Listen to a transition. Then run `adb shell am kill io.github.igorcv88.localmixlab` with the app in
    the background and reopen it: the same transition and position must return.
 3. Delete one of the files, and separately clear the app's file access, and reopen: the track must
