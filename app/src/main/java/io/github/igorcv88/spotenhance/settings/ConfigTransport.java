@@ -3,6 +3,7 @@ package io.github.igorcv88.spotenhance.settings;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.MatrixCursor;
@@ -16,6 +17,7 @@ import java.util.function.Supplier;
 import de.robv.android.xposed.XSharedPreferences;
 
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.bootstrap.XposedEntry;
 
 /**
@@ -84,6 +86,19 @@ public final class ConfigTransport extends ContentProvider {
         return resolveHostConfig(readSharedSnapshot(), () -> queryFromHost(hostContext));
     }
 
+    /**
+     * Android hides this provider from Spotify until the module grants it a URI. The grant lasts
+     * until the phone restarts, so the app renews it each time it opens.
+     */
+    public static void revealToSpotify(Context context) {
+        try {
+            context.grantUriPermission(XposedEntry.SPOTIFY_PACKAGE, SNAPSHOT_URI,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (RuntimeException notInstalled) {
+            ModuleLog.error("Config not revealed to Spotify", notInstalled);
+        }
+    }
+
     static ConfigSnapshot resolveHostConfig(String sharedJson, Supplier<ConfigSnapshot> provider) {
         if (sharedJson != null && !sharedJson.trim().isEmpty()) {
             return ConfigSnapshot.fromJson(sharedJson);
@@ -97,9 +112,14 @@ public final class ConfigTransport extends ContentProvider {
 
     private static String readSharedSnapshot() {
         try {
-            return new XSharedPreferences(MODULE_PACKAGE, Preferences.PREFS_NAME)
-                    .getString(Preferences.KEY_JSON, null);
-        } catch (Throwable ignored) {
+            XSharedPreferences shared = new XSharedPreferences(MODULE_PACKAGE, Preferences.PREFS_NAME);
+            String json = shared.getString(Preferences.KEY_JSON, null);
+            if (json == null) {
+                ModuleLog.info("No shared config (readable=" + shared.getFile().canRead() + "); trying the provider");
+            }
+            return json;
+        } catch (Throwable failure) {
+            ModuleLog.error("Shared config unavailable; trying the provider", failure);
             return null;
         }
     }
@@ -107,8 +127,10 @@ public final class ConfigTransport extends ContentProvider {
     public static ConfigSnapshot queryFromHost(Context hostContext) {
         if (hostContext == null) return ConfigSnapshot.bootstrapDefault();
         try (Cursor c = hostContext.getContentResolver().query(SNAPSHOT_URI, null, null, null, null)) {
+            if (c == null) ModuleLog.info("Config provider not visible; using defaults");
             return fromCursor(c);
-        } catch (Throwable ignored) {
+        } catch (Throwable failure) {
+            ModuleLog.error("Config provider failed; using defaults", failure);
             return ConfigSnapshot.bootstrapDefault();
         }
     }

@@ -19,6 +19,7 @@ import io.github.igorcv88.spotenhance.bootstrap.XposedEntry;
 import io.github.igorcv88.spotenhance.compat.ApkIdentity;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.compat.TargetResolver;
+import io.github.igorcv88.spotenhance.settings.ConfigTransport;
 import io.github.igorcv88.spotenhance.settings.Preferences;
 import io.github.igorcv88.spotenhance.telemetry.CompatibilityReport;
 import io.github.igorcv88.spotenhance.telemetry.FrameMetrics;
@@ -38,6 +39,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         current = Preferences.load(this);
+        ConfigTransport.revealToSpotify(this);
         float d = getResources().getDisplayMetrics().density;
         int pad = Math.round(16f * d);
 

@@ -91,7 +91,8 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             }
             if (!config.enabled || !config.effectsEnabled) {
                 ModuleLog.info("Bootstrap attached (profile=" + identity.versionName
-                        + ", effectsEnabled=" + config.effectsEnabled + "); Spotify UI unaltered.");
+                        + ", effectsEnabled=" + config.effectsEnabled
+                        + ", mixLocalProbe=" + config.mixLocalProbe + "); Spotify UI unaltered.");
                 return;
             }
             pageLifecycle.install(application);
