@@ -19,7 +19,10 @@ public final class HeaderChrome {
             bar(Arrays.asList("browse_app_bar", "app_bar"), true, 200f, false),
             bar(Arrays.asList("toolbar_wrapper"), false, 120f, false),
             bar(Arrays.asList("toolbar"), false, 120f, true),
-            bar(Arrays.asList("search_field_root"), true, 120f, false)));
+            bar(Arrays.asList("search_field_root"), true, 120f, false),
+            // The round plate behind the back button of playlist, album and artist pages.
+            new DecorationSpec(SURFACE, Arrays.asList("back_button_bg"), 24f,
+                    DecorationSpec.Region.TOP, false, 64f, false)));
 
     private HeaderChrome() {}
 

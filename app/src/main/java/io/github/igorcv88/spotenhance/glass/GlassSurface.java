@@ -1,8 +1,10 @@
 package io.github.igorcv88.spotenhance.glass;
 
+import android.animation.ValueAnimator;
 import android.annotation.TargetApi;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -24,6 +26,9 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 @TargetApi(33)
 public final class GlassSurface extends Drawable {
 
+    private static final int PILL_MS = 280;
+    private static final float PILL_INSET_DP = 4f;
+
     private final String surfaceName;
     private final BackdropCoordinator coordinator;
     private final GlassRenderer renderer;
@@ -39,6 +44,10 @@ public final class GlassSurface extends Drawable {
     private int surfaceAlpha = 255;
     private boolean configured;
     private boolean failed;
+    private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float pillLeft;
+    private float pillRight;
+    private ValueAnimator pillMove;
 
     public GlassSurface(String surfaceName, BackdropCoordinator coordinator, GlassRenderer renderer) {
         this.surfaceName = surfaceName == null ? "surface" : surfaceName;
@@ -96,6 +105,47 @@ public final class GlassSurface extends Drawable {
         invalidateSelf();
     }
 
+    /** Shows a lighter pill from {@code left} to {@code right}; equal values hide it. */
+    public void setPill(float left, float right, boolean animate) {
+        if (pillMove != null) pillMove.cancel();
+        pillMove = null;
+        float fromLeft = pillLeft;
+        float fromRight = pillRight;
+        if (!animate || fromLeft == fromRight || left == right) {
+            pillLeft = left;
+            pillRight = right;
+            invalidateSelf();
+            return;
+        }
+        pillMove = ValueAnimator.ofFloat(0, 1);
+        pillMove.setDuration(PILL_MS);
+        pillMove.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+        pillMove.addUpdateListener(frame -> {
+            float part = (float) frame.getAnimatedValue();
+            pillLeft = fromLeft + (left - fromLeft) * part;
+            pillRight = fromRight + (right - fromRight) * part;
+            invalidateSelf();
+        });
+        pillMove.start();
+    }
+
+    private void drawPill(Canvas canvas, Rect bounds) {
+        if (pillRight <= pillLeft) return;
+        float inset = PILL_INSET_DP * density;
+        float top = bounds.top + inset;
+        float bottom = bounds.bottom - inset;
+        float radius = (bottom - top) / 2;
+        pillPaint.setStyle(Paint.Style.FILL);
+        pillPaint.setColor(0x26FFFFFF);
+        canvas.drawRoundRect(pillLeft, top, pillRight, bottom, radius, radius, pillPaint);
+        pillPaint.setStyle(Paint.Style.STROKE);
+        pillPaint.setStrokeWidth(density);
+        pillPaint.setColor(0x2EFFFFFF);
+        float half = density / 2;
+        canvas.drawRoundRect(pillLeft + half, top + half, pillRight - half, bottom - half,
+                radius - half, radius - half, pillPaint);
+    }
+
     @Override
     public void draw(Canvas canvas) {
         if (surfaceAlpha <= 0) return;
@@ -103,6 +153,7 @@ public final class GlassSurface extends Drawable {
         if (bounds.isEmpty()) return;
         try {
             compose(canvas, bounds);
+            drawPill(canvas, bounds);
         } catch (Throwable failure) {
             // Never let an optical failure reach the host's draw traversal.
             if (!failed) {
@@ -160,6 +211,7 @@ public final class GlassSurface extends Drawable {
     }
 
     public void release() {
+        if (pillMove != null) pillMove.cancel();
         lensState.release();
     }
 }

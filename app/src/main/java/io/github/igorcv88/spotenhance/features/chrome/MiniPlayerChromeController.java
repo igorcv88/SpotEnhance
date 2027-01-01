@@ -3,6 +3,7 @@ package io.github.igorcv88.spotenhance.features.chrome;
 import android.annotation.TargetApi;
 import android.graphics.Outline;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
 
@@ -12,7 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -40,7 +41,8 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 @TargetApi(33)
 public final class MiniPlayerChromeController {
     public static final String SURFACE_NAME = "miniplayer";
-    private static final float DEFAULT_CORNER_RADIUS_DP = 12f;
+    /** As round as the cover in the corner allows. */
+    private static final float CORNER_RADIUS_DP = 24f;
 
     private static final class BoundMini {
         final GlassSurface surface;
@@ -57,6 +59,7 @@ public final class MiniPlayerChromeController {
     private final BackdropCoordinator coordinator;
     private final GlassRenderer renderer;
     private final FeatureHealth health;
+    private final FloatingLayout floating = new FloatingLayout();
     private final Map<View, BoundMini> boundMiniBars = new WeakHashMap<>();
 
     public MiniPlayerChromeController(
@@ -91,7 +94,7 @@ public final class MiniPlayerChromeController {
             GlassSurface surface = new GlassSurface(SURFACE_NAME, coordinator, renderer);
             surface.attachHostView(miniBar);
             entry = new BoundMini(surface);
-            entry.cornerRadiusPx = DEFAULT_CORNER_RADIUS_DP * density;
+            entry.cornerRadiusPx = CORNER_RADIUS_DP * density;
             boundMiniBars.put(miniBar, entry);
             BoundMini captured = entry;
             entry.scheduler.attach(miniBar, captured.surface::markBackdropDirty);
@@ -169,9 +172,22 @@ public final class MiniPlayerChromeController {
         }
         // Ids only: the container class is shared with the navigation bar and banner slots.
         View mini = ViewTreeAdapter.findFirstByEntryNames(windowRoot, ViewTreeAdapter.MINI_PLAYER_IDS);
-        if (mini != null) {
-            bindMiniPlayer(mini, config);
+        if (mini == null) return;
+        bindMiniPlayer(mini, config);
+        View frame = frameOf(mini);
+        if (frame != null) {
+            floating.margins(frame, Math.round(NavbarChromeController.SIDE_DP
+                    * frame.getResources().getDisplayMetrics().density),
+                    frame.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params ? params.bottomMargin : 0);
         }
+    }
+
+    private static View frameOf(View mini) {
+        for (ViewParent p = mini.getParent(); p instanceof View view; p = p.getParent()) {
+            String name = ViewTreeAdapter.resourceEntryName(view);
+            if (name != null && ViewTreeAdapter.MINI_PLAYER_FRAME_IDS.contains(name)) return view;
+        }
+        return null;
     }
 
     /**
@@ -181,17 +197,15 @@ public final class MiniPlayerChromeController {
     public static List<XC_MethodHook.Unhook> installHooks(
             ClassLoader classLoader,
             ReflectionProfile profile,
-            BiConsumer<View, Float> onHostBackgroundChanged) throws ReflectiveOperationException {
+            Consumer<View> onHostBackgroundChanged) throws ReflectiveOperationException {
         Method setBgColor = (Method) profile.resolveMethod("mini.backgroundSet", classLoader);
-        Method getCornerRadius = (Method) profile.resolveMethod("mini.cornerRadiusGet", classLoader);
         List<XC_MethodHook.Unhook> unhooks = new ArrayList<>(1);
         unhooks.add(XposedBridge.hookMethod(setBgColor, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View container) || param.hasThrowable()) return;
                 try {
-                    Object dp = getCornerRadius.invoke(container);
-                    onHostBackgroundChanged.accept(container, dp instanceof Float f ? f : null);
+                    onHostBackgroundChanged.accept(container);
                 } catch (Throwable failure) {
                     ModuleLog.error("Mini-player update failed", failure);
                 }
@@ -201,8 +215,7 @@ public final class MiniPlayerChromeController {
     }
 
     /** Re-applies glass after the host repainted a container that is, or sits in, the mini bar. */
-    public synchronized void onHostBackgroundChanged(View container, Float cornerRadiusDp,
-            ConfigSnapshot config) {
+    public synchronized void onHostBackgroundChanged(View container, ConfigSnapshot config) {
         if (container == null || config == null || !config.isSurfaceEnabled(SURFACE_NAME)) return;
         BoundMini entry = boundMiniBars.get(container);
         if (entry == null) {
@@ -211,9 +224,6 @@ public final class MiniPlayerChromeController {
             entry = boundMiniBars.get(container);
         }
         if (entry == null) return;
-        if (cornerRadiusDp != null && cornerRadiusDp > 0f) {
-            entry.cornerRadiusPx = cornerRadiusDp * container.getResources().getDisplayMetrics().density;
-        }
         refresh(container, config);
     }
 
@@ -251,6 +261,8 @@ public final class MiniPlayerChromeController {
 
     public synchronized void restoreAll() {
         for (View view : new ArrayList<>(boundMiniBars.keySet())) {
+            View frame = frameOf(view);
+            if (frame != null) floating.restore(frame);
             release(view);
         }
     }

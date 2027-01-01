@@ -3,6 +3,7 @@ package io.github.igorcv88.spotenhance.features.sheets;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -24,6 +25,7 @@ import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
 import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
 import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
+import io.github.igorcv88.spotenhance.glass.GlassLayer;
 import io.github.igorcv88.spotenhance.host.OriginalStateStore;
 import io.github.igorcv88.spotenhance.host.SurfaceDecorator;
 import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
@@ -33,8 +35,8 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
  * Only backgrounds change, so dragging, dismissal, IME handling, hit-testing and accessibility
  * stay with the host. Dialog windows additionally get compositor blur when the system allows it.
  *
- * <p>Ids come from the {@code 9.1.94.1929} resources. Lyrics and menus the host draws with
- * Compose are not reachable and stay native.</p>
+ * <p>Ids come from the {@code 9.1.94.1929} resources. Dialogs that the host draws with Compose have
+ * no backgrounds to replace; over a blurred screen their dark pixels become translucent instead.</p>
  */
 public final class SheetChrome implements PageLifecycle.Listener {
     public static final String SHEETS = "sheet";
@@ -44,6 +46,8 @@ public final class SheetChrome implements PageLifecycle.Listener {
     private static final float CARD_RADIUS_DP = 12f;
     private static final float BLUR_RADIUS_DP = 24f;
     private static final int OPAQUE_ALPHA = 0xF0;
+    /** Over a blurred screen. */
+    private static final int GLASS_ALPHA = 0xA8;
     private static final int LYRICS_CARD_COLOR = 0x33000000;
 
     private enum Shape { SHEET, FLAT, CARD }
@@ -80,7 +84,10 @@ public final class SheetChrome implements PageLifecycle.Listener {
 
     @Override
     public void onActivityResumed(Activity activity) {
-        attach(activity.getWindow(), activity, false);
+        TypedArray style = activity.obtainStyledAttributes(new int[]{android.R.attr.windowIsTranslucent});
+        boolean overlay = style.getBoolean(0, false);
+        style.recycle();
+        attach(activity.getWindow(), activity, false, overlay);
     }
 
     @Override
@@ -96,7 +103,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
 
     /** Dialogs have their own window; it is released when the window detaches. */
     public void onDialogShown(Dialog dialog) {
-        if (dialog != null) attach(dialog.getWindow(), dialog.getContext(), true);
+        if (dialog != null) attach(dialog.getWindow(), dialog.getContext(), true, true);
     }
 
     int windowCount() {
@@ -112,7 +119,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
         }
     }
 
-    private void attach(Window window, Context context, boolean dialog) {
+    private void attach(Window window, Context context, boolean dialog, boolean overlay) {
         if (window == null || !(config.isSurfaceEnabled(SHEETS) || config.isSurfaceEnabled(LYRICS))) {
             return;
         }
@@ -120,7 +127,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
         View decor = window.getDecorView();
         WindowSession session = windows.get(decor);
         if (session == null) {
-            session = new WindowSession(window, decor, context, dialog);
+            session = new WindowSession(window, decor, context, dialog, overlay);
             windows.put(decor, session);
             decor.addOnAttachStateChangeListener(session);
             decor.getViewTreeObserver().addOnGlobalLayoutListener(session);
@@ -139,13 +146,17 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private final View decor;
         private final Context context;
         private final boolean dialog;
+        /** Shown over another screen, which can be blurred. */
+        private final boolean overlay;
+        private View composed;
         private final OriginalStateStore store = new OriginalStateStore();
         private final Map<View, SheetDrawable> styled = new IdentityHashMap<>();
         private boolean blurred;
         private int savedBlurRadius;
         private boolean hadBlurFlag;
 
-        WindowSession(Window window, View decor, Context context, boolean dialog) {
+        WindowSession(Window window, View decor, Context context, boolean dialog, boolean overlay) {
+            this.overlay = overlay;
             this.window = window;
             this.decor = decor;
             this.context = context;
@@ -189,13 +200,20 @@ public final class SheetChrome implements PageLifecycle.Listener {
                     store.restore(view);
                 }
             }
-            boolean blur = dialog && crossWindowBlur.test(context);
+            boolean blur = overlay && crossWindowBlur.test(context);
             for (Map.Entry<View, Shape> entry : wanted.entrySet()) {
-                style(entry.getKey(), entry.getValue());
+                style(entry.getKey(), entry.getValue(), blur);
             }
             boolean sheetStyled = styled.keySet().stream()
                     .anyMatch(view -> wanted.get(view) == Shape.SHEET);
-            setBlur(blur && sheetStyled, true);
+            View content = dialog && blur && !sheetStyled && config.isSurfaceEnabled(SHEETS)
+                    ? composeContent(decor) : null;
+            if (content != composed) {
+                if (composed != null) GlassLayer.remove(composed);
+                composed = content;
+                if (content != null) GlassLayer.apply(content);
+            }
+            setBlur(blur && (sheetStyled || content != null), true);
         }
 
         private void put(Map<Integer, Shape> byId, String name, Shape shape) {
@@ -203,7 +221,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
             if (id != 0) byId.put(id, shape);
         }
 
-        private void style(View view, Shape shape) {
+        private void style(View view, Shape shape, boolean blur) {
             SheetDrawable current = styled.get(view);
             Drawable background = view.getBackground();
             if (current != null && background == current) return;
@@ -217,7 +235,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 else return;
             } else {
                 if (!painted) return;
-                color = (nativeColor & 0x00FFFFFF) | (OPAQUE_ALPHA << 24);
+                color = (nativeColor & 0x00FFFFFF) | ((blur ? GLASS_ALPHA : OPAQUE_ALPHA) << 24);
             }
             float density = view.getResources().getDisplayMetrics().density;
             float top = shape == Shape.SHEET ? SHEET_RADIUS_DP * density
@@ -270,10 +288,27 @@ public final class SheetChrome implements PageLifecycle.Listener {
             decor.removeOnAttachStateChangeListener(this);
             ViewTreeObserver tree = decor.getViewTreeObserver();
             if (tree.isAlive()) tree.removeOnGlobalLayoutListener(this);
+            if (composed != null) GlassLayer.remove(composed);
+            composed = null;
             styled.clear();
             store.restoreAll();
             setBlur(false, !detaching);
         }
+    }
+
+    /** The first view that draws with Compose, or null. */
+    private static View composeContent(View view) {
+        if (view.getVisibility() != View.VISIBLE) return null;
+        for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
+            if (type.getName().startsWith("androidx.compose.ui.platform.")) return view;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = composeContent(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     /** The single colour a background paints, or {@code null} when it cannot be known. */

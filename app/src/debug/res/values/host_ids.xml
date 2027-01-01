@@ -3,7 +3,13 @@
     <!-- Host resource entry names, declared only so debug unit tests can tag stand-in views. -->
     <item name="now_playing_bar_layout" type="id" />
     <item name="now_playing_mini_container" type="id" />
+    <item name="now_playing_view_container" type="id" />
     <item name="navigation_bar" type="id" />
+    <item name="overlay_controls_layout" type="id" />
+    <item name="track_carousel" type="id" />
+    <item name="mixing_gradient_view" type="id" />
+    <item name="mixing_transition_view" type="id" />
+    <item name="sidedrawer_compose_view" type="id" />
     <item name="app_bar_layout" type="id" />
     <item name="toolbar" type="id" />
     <item name="bottom_sheet_container" type="id" />

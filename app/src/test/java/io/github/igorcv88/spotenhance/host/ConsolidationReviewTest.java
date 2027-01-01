@@ -118,14 +118,14 @@ public final class ConsolidationReviewTest {
     }
 
     @Test
-    public void miniPlayerOutlineFollowsTheHostCornerRadius() {
+    public void miniPlayerOutlineMatchesItsGlass() {
         FrameLayout mini = child(root, R.id.now_playing_bar_layout);
         controller.bindMiniPlayer(mini, config);
-        controller.onHostBackgroundChanged(mini, 20f, config);
+        controller.onHostBackgroundChanged(mini, config);
 
         Outline outline = new Outline();
         mini.getOutlineProvider().getOutline(mini, outline);
-        float expected = 20f * context.getResources().getDisplayMetrics().density;
+        float expected = 24f * context.getResources().getDisplayMetrics().density;
         assertEquals(expected, outline.getRadius(), 0.01f);
         assertEquals(expected, ((GlassSurface) mini.getBackground()).cornerRadiusPx(), 0.01f);
     }
@@ -160,13 +160,13 @@ public final class ConsolidationReviewTest {
         FrameLayout bar = child(container, R.id.now_playing_bar_layout);
 
         controller.scanAndBindHierarchy(root, config);
-        controller.onHostBackgroundChanged(container, null, config);
+        controller.onHostBackgroundChanged(container, config);
         for (int pass = 0; pass < 2; pass++) {
             assertTrue("the painted container is the lens", container.getBackground() instanceof GlassSurface);
             assertNull("the bar inside it is native again", bar.getBackground());
             assertEquals(1, coordinator.registeredHostViews().size());
             controller.scanAndBindHierarchy(root, config);
-            controller.onHostBackgroundChanged(bar, null, config);
+            controller.onHostBackgroundChanged(bar, config);
         }
         controller.restoreAll();
         assertSame(cardColor, container.getBackground());
