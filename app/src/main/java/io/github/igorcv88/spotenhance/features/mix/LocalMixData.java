@@ -35,12 +35,13 @@ final class LocalMixData {
         }
         if (!analysis.hasBeats()) return null;
         BeatGrid grid = analysis.grid();
-        float seconds = (float) (grid.periodMs() / 1000);
         float confidence = (float) grid.confidence();
         ArrayList<Object> list = new ArrayList<>();
-        for (int i = 0; grid.beatMs(i) < analysis.durationMs(); i++) {
+        for (int i = 0; i < analysis.beatCount() && analysis.beatMs(i) < analysis.durationMs(); i++) {
+            boolean last = i + 1 == analysis.beatCount();
+            float seconds = (float) ((last ? grid.periodMs() : analysis.beatMs(i + 1) - analysis.beatMs(i)) / 1000);
             int position = analysis.beatInBar(i);
-            list.add(beat.newInstance((float) (grid.beatMs(i) / 1000), seconds, confidence,
+            list.add(beat.newInstance((float) (analysis.beatMs(i) / 1000), seconds, confidence,
                     position == 1 ? confidence : 0f, position));
         }
         // The transition of a local pair has no hash either, so the two agree.

@@ -24,8 +24,10 @@ final class LocalAnalyses {
     private final Analyzer analyzer;
     private final Executor executor;
     private final Consumer<String> log;
+    private final AnalysisStore store;
 
-    LocalAnalyses(Analyzer analyzer, Executor executor, Consumer<String> log) {
+    LocalAnalyses(Analyzer analyzer, AnalysisStore store, Executor executor, Consumer<String> log) {
+        this.store = store;
         this.analyzer = analyzer;
         this.executor = executor;
         this.log = log;
@@ -58,12 +60,19 @@ final class LocalAnalyses {
 
     private TrackAnalysis analyze(String uri) {
         long start = System.nanoTime();
+        TrackAnalysis known = store.load(uri);
+        if (known != null) return known;
         try {
             TrackAnalysis result = analyzer.analyze(uri);
             BeatGrid grid = result.grid();
             log.accept("analysed in " + (System.nanoTime() - start) / 1_000_000 + " ms: "
                     + (grid == null ? "no beats" : grid + " downbeat=" + result.downbeat())
                     + ", key " + result.camelot() + ", " + result.low().length + " buckets of " + result.bucketMs() + " ms");
+            try {
+                store.save(uri, result);
+            } catch (java.io.IOException unsaved) {
+                log.accept("analysis not kept: " + unsaved);
+            }
             return result;
         } catch (Exception | LinkageError | OutOfMemoryError failure) {
             log.accept("analysis failed: " + failure);

@@ -22,7 +22,7 @@ public final class LocalAnalysesTest {
         LocalAnalyses analyses = new LocalAnalyses(uri -> {
             analysed.add(uri);
             return RESULT;
-        }, Runnable::run, line -> {});
+        }, new AnalysisStore(() -> null), Runnable::run, line -> {});
         assertNull(analyses.get(URI, 0));
         analyses.start(URI);
         analyses.start(URI);
@@ -35,7 +35,7 @@ public final class LocalAnalysesTest {
         LocalAnalyses analyses = new LocalAnalyses(uri -> {
             analysed.add(uri);
             return RESULT;
-        }, Runnable::run, line -> {});
+        }, new AnalysisStore(() -> null), Runnable::run, line -> {});
         analyses.startMentioned(("\n$spotify:track:abc\u0012)" + URI + "\u001a\u0001x")
                 .getBytes(StandardCharsets.ISO_8859_1));
         assertEquals(List.of(URI), analysed);
@@ -45,11 +45,11 @@ public final class LocalAnalysesTest {
     public void failuresAndUnfinishedWorkGiveNothing() {
         LocalAnalyses failing = new LocalAnalyses(uri -> {
             throw new IOException("unreadable");
-        }, Runnable::run, analysed::add);
+        }, new AnalysisStore(() -> null), Runnable::run, analysed::add);
         failing.start(URI);
         assertNull(failing.get(URI, 0));
         assertEquals(1, analysed.size());
-        LocalAnalyses idle = new LocalAnalyses(uri -> RESULT, task -> {}, line -> {});
+        LocalAnalyses idle = new LocalAnalyses(uri -> RESULT, new AnalysisStore(() -> null), task -> {}, line -> {});
         idle.start(URI);
         assertNull(idle.get(URI, 1));
     }

@@ -17,10 +17,10 @@ record TrackBeats(double bpm, double[] downbeatsMs, double endMs) {
     static TrackBeats of(TrackAnalysis analysis) {
         if (analysis == null || !analysis.hasBeats()) return null;
         BeatGrid grid = analysis.grid();
-        int beats = (int) Math.max(0, grid.beatIndexAtOrBefore(analysis.durationMs()) + 1);
+        int beats = analysis.beatCount();
         double[] downbeats = new double[beats];
         int count = 0;
-        for (int i = 0; i < beats; i++) if (analysis.beatInBar(i) == 1) downbeats[count++] = grid.beatMs(i);
+        for (int i = 0; i < beats; i++) if (analysis.beatInBar(i) == 1) downbeats[count++] = analysis.beatMs(i);
         return create(grid.bpm(), Arrays.copyOf(downbeats, count), Math.min(analysis.durationMs(),
                 audibleEnd(analysis.low(), analysis.mid(), analysis.bucketMs())));
     }

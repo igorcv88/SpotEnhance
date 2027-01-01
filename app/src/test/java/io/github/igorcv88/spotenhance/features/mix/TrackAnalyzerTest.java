@@ -69,6 +69,34 @@ public final class TrackAnalyzerTest {
     }
 
     @Test
+    public void followsBeatsThatJumpBetweenTheParts() {
+        int rate = 8000;
+        float[] audio = new float[rate * 240];
+        double period = 60.0 / 147;
+        double at = 0.1;
+        java.util.List<Double> expected = new java.util.ArrayList<>();
+        for (int beat = 0; at < 239; beat++) {
+            Signals.click(audio, Math.round(at * rate), rate, 1);
+            expected.add(at * 1000);
+            // Every part starts a little late, never by whole beats.
+            at += beat % 64 == 63 ? period * 1.13 : period;
+        }
+        TrackAnalysis analysis = analyse(audio, rate);
+        assertTrue(analysis.hasBeats());
+        assertEquals(147, analysis.grid().bpm(), 0.2);
+        int near = 0;
+        for (double time : expected) {
+            for (int i = 0; i < analysis.beatCount(); i++) {
+                if (Math.abs(analysis.beatMs(i) - time) < 15) {
+                    near++;
+                    break;
+                }
+            }
+        }
+        assertTrue(near + " of " + expected.size(), near > expected.size() * 0.9);
+    }
+
+    @Test
     public void silenceShortClipsAndNoiseHaveNoReliableGrid() {
         assertNull(analyse(new float[24000 * 10], 24000).grid());
         assertNull(analyse(Signals.clicks(24000, 3, 120, 0), 24000).grid());

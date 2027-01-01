@@ -44,7 +44,7 @@ public final class MixProbeHooks {
     public static final String PAGE_FAILED = "mix.pageFailed";
     /** What Spotify's own parser uses when the mode is not given; 0 is invalid and crashes it. */
     private static final int KEY_MODE_UNKNOWN = 3;
-    private static final long ANALYSIS_WAIT_MS = 8000;
+    private static final long ANALYSIS_WAIT_MS = 15_000;
     private static final long BEATS_WAIT_MS = 2500;
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
@@ -91,7 +91,7 @@ public final class MixProbeHooks {
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(loader, profile, gate)));
             LocalAnalyses analyses = new LocalAnalyses(
                     uri -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri),
-                    singleThread("mix-analysis"), line -> ModuleLog.info("Mix probe: " + line));
+                    new AnalysisStore(() -> privateFile("spotenhance-mix-analyses")), singleThread("mix-analysis"), line -> ModuleLog.info("Mix probe: " + line));
             CatalogBeats catalog = new CatalogBeats(loader, profile);
             installed.add(hook(loader, profile, TRACK_DATA_SOURCE, false, new XC_MethodHook() {
                 @Override
@@ -385,6 +385,8 @@ public final class MixProbeHooks {
                 }
                 // The editor refuses to open without these two, but accepts them as unknown.
                 if (wanted == tempo.getDeclaringClass()) {
+                    // Spotify remembers the answer, and may ask for this before it asks for the beats.
+                    analyses.start(uri);
                     TrackAnalysis analysis = analysis(uri);
                     double bpm = analysis != null && analysis.hasBeats() ? analysis.grid().bpm() : 0;
                     String camelot = analysis != null && analysis.camelot() != null ? analysis.camelot() : "";

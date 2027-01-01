@@ -9,7 +9,8 @@ import java.util.Arrays;
  * <p>Method: energy rises (full band plus low band) sampled at 400 Hz form an onset envelope. Its
  * autocorrelation gives the beat period, and a weighted line fitted through the onsets nearest to
  * the predicted beats refines period and offset, starting from the 16 clearest beats. The grid is
- * constant, so music whose tempo drifts gets a low confidence and needs manual correction.</p>
+ * constant. When the music has a clear pulse but jumps between its parts, such as in a medley, the beats
+ * are followed one by one instead.</p>
  */
 final class TrackAnalyzer {
     static final int ENVELOPE_RATE = 400;
@@ -21,6 +22,10 @@ final class TrackAnalyzer {
     private static final double RELEASE = Math.exp(-1000.0 / ENVELOPE_RATE / 30.0);
     private static final double FLOOR = 1e-6;
     private static final int SEED_BEATS = 16;
+    /** Noise has a best period too, but hardly repeats with it. */
+    private static final double CLEAR_PULSE = 0.15;
+    /** How strongly followed beats keep their distance. */
+    private static final double TIGHTNESS = 1600;
 
     private final int sampleRate;
     private final double lowPass;
@@ -38,6 +43,8 @@ final class TrackAnalyzer {
     private double lowEnergy;
     private double fullEnvelope = FLOOR;
     private double lowEnvelope = FLOOR;
+    private double pulse;
+    private double[] followed;
 
     TrackAnalyzer(int sampleRate) {
         if (sampleRate < 4000) throw new IllegalArgumentException("Unsupported sample rate " + sampleRate);
@@ -90,7 +97,7 @@ final class TrackAnalyzer {
     TrackAnalysis finish() {
         BeatGrid grid = findGrid();
         return new TrackAnalysis(frames * 1000.0 / sampleRate, grid, key.camelot(), grid == null ? 0 : findDownbeat(grid),
-                waveform.bucketMs(), waveform.low(), waveform.mid(), waveform.high());
+                waveform.bucketMs(), waveform.low(), waveform.mid(), waveform.high(), followed);
     }
 
     /** Which of the first four beats starts a bar: the one whose every fourth beat has the most bass. */
@@ -98,8 +105,8 @@ final class TrackAnalyzer {
         double[] strength = new double[TrackAnalysis.BEATS_PER_BAR];
         double first = grid.firstBeatMs() * ENVELOPE_RATE / 1000;
         double period = grid.periodMs() * ENVELOPE_RATE / 1000;
-        for (int beat = 0; first + beat * period < hops; beat++) {
-            int start = (int) Math.round(first + beat * period);
+        for (int beat = 0; followed != null ? beat < followed.length : first + beat * period < hops; beat++) {
+            int start = (int) Math.round(followed != null ? followed[beat] * ENVELOPE_RATE / 1000 : first + beat * period);
             for (int i = 0; i < period / 2; i++) strength[beat % strength.length] += at(basses, start + i);
         }
         int best = 0;
@@ -111,7 +118,16 @@ final class TrackAnalyzer {
         if (hops < MIN_ENVELOPE) return null;
         float[] smooth = smooth();
         double period = findPeriod(smooth);
-        return period == 0 ? null : fit(smooth, period);
+        if (period == 0) return null;
+        BeatGrid grid = fit(smooth, period);
+        if (pulse < CLEAR_PULSE) return grid;
+        BeatGrid loose = follow(smooth, refine(smooth, period));
+        // Following always fits a little better; a steady grid is more exact when it covers the whole track.
+        if (grid != null && loose.confidence() < grid.confidence() * 1.5 + TrackAnalysis.MIN_CONFIDENCE) {
+            followed = null;
+            return grid;
+        }
+        return loose;
     }
 
     /** Triangular ±2 hop (5 ms) smoothing, so periods between two hops still line up. */
@@ -159,7 +175,80 @@ final class TrackAnalyzer {
             if (r[half] < 0.8 * r[best]) break;
             best = half;
         }
+        pulse = r[best];
         return best + vertex(r[best - 1], r[best], r[best + 1]);
+    }
+
+    /** Reads the period from up to 16 beats at once, which hides the rounding to hops. */
+    private static double refine(float[] x, double period) {
+        double mean = 0;
+        for (float v : x) mean += v;
+        mean /= x.length;
+        for (int beats = 4; beats <= 16; beats *= 2) {
+            int centre = (int) Math.round(period * beats);
+            if (centre > x.length / 2) break;
+            int reach = Math.max(2, beats);
+            double[] r = new double[2 * reach + 3];
+            int best = 1;
+            for (int i = 0; i < r.length; i++) r[i] = correlate(x, mean, centre - reach - 1 + i);
+            for (int i = 1; i < r.length - 1; i++) if (r[i] > r[best]) best = i;
+            period = (centre - reach - 1 + best + vertex(r[best - 1], r[best], r[best + 1])) / beats;
+        }
+        return period;
+    }
+
+    /** Finds the chain of beats with the strongest onsets whose distances stay close to {@code period}. */
+    private BeatGrid follow(float[] x, double period) {
+        int min = (int) (period * 0.8);
+        int max = (int) Math.ceil(period * 1.25);
+        double[] penalty = new double[max + 1];
+        for (int lag = min; lag <= max; lag++) {
+            double stretch = Math.log(lag / period);
+            penalty[lag] = TIGHTNESS * stretch * stretch;
+        }
+        double mean = 0, square = 0;
+        for (float v : x) {
+            mean += v / x.length;
+            square += (double) v * v / x.length;
+        }
+        double scale = 1 / Math.sqrt(Math.max(1e-12, square - mean * mean));
+        double[] score = new double[x.length];
+        int[] previous = new int[x.length];
+        for (int i = 0; i < x.length; i++) {
+            double best = 0;
+            previous[i] = -1;
+            for (int lag = min; i >= max && lag <= max; lag++) {
+                double candidate = score[i - lag] - penalty[lag];
+                if (previous[i] < 0 || candidate > best) {
+                    best = candidate;
+                    previous[i] = i - lag;
+                }
+            }
+            score[i] = best + x[i] * scale;
+        }
+        int end = x.length - 1;
+        for (int i = x.length - 1; i > x.length - 1 - max && i >= 0; i--) if (score[i] > score[end]) end = i;
+        int count = 0;
+        for (int i = end; i >= 0; i = previous[i]) count++;
+        double[] beats = new double[count];
+        for (int i = end; i >= 0; i = previous[i]) {
+            beats[--count] = Math.max(0, i + vertex(at(x, i - 1), x[i], at(x, i + 1)));
+        }
+        double confidence = confidence(beats, period);
+        for (int i = 0; i < beats.length; i++) beats[i] *= 1000.0 / ENVELOPE_RATE;
+        followed = beats;
+        return new BeatGrid(60.0 * ENVELOPE_RATE / period, beats[0], confidence);
+    }
+
+    private double confidence(double[] beats, double period) {
+        double on = 0, total = 0;
+        for (int i = 0, next = 0; i < hops; i++) {
+            while (next < beats.length - 1 && Math.abs(beats[next + 1] - i) <= Math.abs(beats[next] - i)) next++;
+            total += onsets[i];
+            if (Math.abs(beats[next] - i) <= 4) on += onsets[i];
+        }
+        double chance = Math.min(0.9, 9 / period);
+        return total == 0 ? 0 : (on / total - chance) / (1 - chance);
     }
 
     private static double correlate(float[] x, double mean, int lag) {
