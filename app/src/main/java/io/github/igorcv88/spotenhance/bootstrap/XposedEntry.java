@@ -90,8 +90,8 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             FrameMetrics.setDiagnosticsEnabled(config.diagnosticsEnabled);
             ThreadReport.install(application);
             if (config.isMixLocalProbeEnabled()) {
-                MixProbeHooks.install(classLoader, resolution.profile(), health);
-                HostSearch.install(application, classLoader, resolution.profile());
+                HostSearch search = HostSearch.install(application, classLoader, resolution.profile());
+                MixProbeHooks.install(classLoader, resolution.profile(), health, search);
             }
             if (!config.enabled || !config.effectsEnabled) {
                 ModuleLog.info("Bootstrap attached (profile=" + identity.versionName

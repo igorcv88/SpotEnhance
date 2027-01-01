@@ -161,6 +161,7 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "com.spotify.automix.esperanto.proto.EsAutomix$GetComputedTransitionsResponse", "b",
                 "com.spotify.automix.esperanto.proto.EsAutomix$GetComputedTransitionsResponse", true);
         putField(f, "mix.trackDataValue", "p.hm40", "b", "p.np40", false);
+        putField(f, "mix.tempoBpm", "p.ne8", "a", "double", false);
         putField(f, "mix.trackDataFound", "p.fm40", "b", "p.fm40", true);
         putField(f, "mix.beatList", "p.bnb", "b", "java.util.ArrayList", false);
         putField(f, "mix.beatTime", "p.lmb", "a", "float", false);

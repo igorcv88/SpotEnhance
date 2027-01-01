@@ -19,7 +19,7 @@ public final class LocalAnalysesTest {
 
     @Test
     public void analysesEachTrackOnce() {
-        LocalAnalyses analyses = new LocalAnalyses(uri -> {
+        LocalAnalyses analyses = new LocalAnalyses((uri, tempo) -> {
             analysed.add(uri);
             return RESULT;
         }, new AnalysisStore(() -> null), Runnable::run, line -> {});
@@ -34,8 +34,8 @@ public final class LocalAnalysesTest {
     public void tellsWhenTheWorkIsOver() {
         List<Runnable> queue = new ArrayList<>();
         List<String> ready = new ArrayList<>();
-        LocalAnalyses analyses = new LocalAnalyses(uri -> RESULT, new AnalysisStore(() -> null), queue::add,
-                line -> {}, ready::add);
+        LocalAnalyses analyses = new LocalAnalyses((uri, tempo) -> RESULT, new AnalysisStore(() -> null), queue::add,
+                line -> {}, uri -> 0, ready::add);
         analyses.start(URI);
         assertEquals(true, analyses.isPending(URI));
         assertEquals(List.of(), ready);
@@ -46,7 +46,7 @@ public final class LocalAnalysesTest {
 
     @Test
     public void findsTheTrackInsideARequest() {
-        LocalAnalyses analyses = new LocalAnalyses(uri -> {
+        LocalAnalyses analyses = new LocalAnalyses((uri, tempo) -> {
             analysed.add(uri);
             return RESULT;
         }, new AnalysisStore(() -> null), Runnable::run, line -> {});
@@ -57,13 +57,13 @@ public final class LocalAnalysesTest {
 
     @Test
     public void failuresAndUnfinishedWorkGiveNothing() {
-        LocalAnalyses failing = new LocalAnalyses(uri -> {
+        LocalAnalyses failing = new LocalAnalyses((uri, tempo) -> {
             throw new IOException("unreadable");
         }, new AnalysisStore(() -> null), Runnable::run, analysed::add);
         failing.start(URI);
         assertNull(failing.get(URI, 0));
         assertEquals(1, analysed.size());
-        LocalAnalyses idle = new LocalAnalyses(uri -> RESULT, new AnalysisStore(() -> null), task -> {}, line -> {});
+        LocalAnalyses idle = new LocalAnalyses((uri, tempo) -> RESULT, new AnalysisStore(() -> null), task -> {}, line -> {});
         idle.start(URI);
         assertNull(idle.get(URI, 1));
     }

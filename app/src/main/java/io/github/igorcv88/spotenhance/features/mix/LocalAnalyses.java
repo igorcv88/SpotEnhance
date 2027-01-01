@@ -9,13 +9,15 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.ToDoubleFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Analyses each local track once, in the background, when the editor first asks about it. */
 final class LocalAnalyses {
     interface Analyzer {
-        TrackAnalysis analyze(String uri) throws Exception;
+        /** @param expectedBpm tempo known from elsewhere, or 0 */
+        TrackAnalysis analyze(String uri, double expectedBpm) throws Exception;
     }
 
     private static final Pattern LOCAL_URI = Pattern.compile("spotify:local:[^:]*:[^:]*:[^:]*:\\d+");
@@ -26,13 +28,19 @@ final class LocalAnalyses {
     private final Consumer<String> log;
     private final AnalysisStore store;
     private final Consumer<String> ready;
+    private final ToDoubleFunction<String> tempo;
 
     LocalAnalyses(Analyzer analyzer, AnalysisStore store, Executor executor, Consumer<String> log) {
-        this(analyzer, store, executor, log, uri -> {});
+        this(analyzer, store, executor, log, uri -> 0, uri -> {});
     }
 
-    /** @param ready told about each track whose work is over, also when it failed */
-    LocalAnalyses(Analyzer analyzer, AnalysisStore store, Executor executor, Consumer<String> log, Consumer<String> ready) {
+    /**
+     * @param tempo asked in the background for the tempo known from elsewhere, or 0
+     * @param ready told about each track whose work is over, also when it failed
+     */
+    LocalAnalyses(Analyzer analyzer, AnalysisStore store, Executor executor, Consumer<String> log,
+            ToDoubleFunction<String> tempo, Consumer<String> ready) {
+        this.tempo = tempo;
         this.ready = ready;
         this.store = store;
         this.analyzer = analyzer;
@@ -78,16 +86,17 @@ final class LocalAnalyses {
 
     private TrackAnalysis analyze(String uri) {
         long start = System.nanoTime();
-        TrackAnalysis known = store.load(uri);
+        double expected = tempo.applyAsDouble(uri);
+        TrackAnalysis known = store.load(uri, expected);
         if (known != null) return known;
         try {
-            TrackAnalysis result = analyzer.analyze(uri);
+            TrackAnalysis result = analyzer.analyze(uri, expected);
             BeatGrid grid = result.grid();
             log.accept("analysed in " + (System.nanoTime() - start) / 1_000_000 + " ms: "
                     + (grid == null ? "no beats" : grid + " downbeat=" + result.downbeat())
                     + ", key " + result.camelot() + ", " + result.low().length + " buckets of " + result.bucketMs() + " ms");
             try {
-                store.save(uri, result);
+                store.save(uri, expected, result);
             } catch (java.io.IOException unsaved) {
                 log.accept("analysis not kept: " + unsaved);
             }

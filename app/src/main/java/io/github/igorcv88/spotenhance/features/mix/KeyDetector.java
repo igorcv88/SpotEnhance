@@ -4,25 +4,32 @@ package io.github.igorcv88.spotenhance.features.mix;
  * Estimates the key of mono PCM and names it in Camelot notation.
  *
  * <p>Spectral peaks between 60 Hz and 2 kHz are collected by pitch class, in tenths of a semitone so
- * that recordings tuned away from 440 Hz still line up. The result is compared with the
- * Krumhansl-Kessler profile of all 24 keys.</p>
+ * that recordings tuned away from 440 Hz still line up. A peak counts only when it stands out from its
+ * surroundings: drums fill every pitch class a little, which used to move keys by a fifth. The result is
+ * compared with a plain profile of all 24 keys: the triad first, then the scale. A major key and its relative minor share
+ * their notes, so between those two the bass counts once more.</p>
  */
 final class KeyDetector {
     private static final double[] MAJOR =
-            {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88};
+            {10, 2, 5, 2, 7, 5, 2, 8, 2, 5, 2, 4};
     private static final double[] MINOR =
-            {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
+            {10, 2, 5, 7, 2, 5, 2, 8, 5, 2, 5, 2};
     private static final int SIZE = 8192;
     private static final int STEPS = 10;
     private static final double MIN_HZ = 60;
     private static final double MAX_HZ = 2000;
     private static final double MIN_MATCH = 0.4;
+    /** A tone is at least this much louder than the mean of the bins around it. */
+    private static final double PROMINENCE = 3;
+    private static final int AROUND = 25;
+    private static final double BASS_HZ = 250;
 
     private final int decimation;
     private final double rate;
     private final float[] ring = new float[SIZE];
     private final double[] window = new double[SIZE];
     private final double[] pitches = new double[12 * STEPS];
+    private final double[] bass = new double[12 * STEPS];
     private long samples;
     private double sum;
     private int summed;
@@ -49,40 +56,45 @@ final class KeyDetector {
         transform(re, im);
         int from = (int) (MIN_HZ * SIZE / rate);
         int to = Math.min(SIZE / 2 - 2, (int) (MAX_HZ * SIZE / rate));
-        double[] size = new double[to + 2];
+        double[] size = new double[to + AROUND + 1];
+        double[] sums = new double[size.length + 1];
         double loudest = 0;
-        for (int i = from - 1; i < size.length; i++) {
+        for (int i = 0; i < size.length; i++) {
             size[i] = Math.hypot(re[i], im[i]);
-            loudest = Math.max(loudest, size[i]);
+            sums[i + 1] = sums[i] + size[i];
+            if (i >= from && i <= to) loudest = Math.max(loudest, size[i]);
         }
         if (loudest < 1e-2) return;
         for (int i = from; i <= to; i++) {
             if (size[i] < loudest * 0.02 || size[i] <= size[i - 1] || size[i] < size[i + 1]) continue;
+            int first = Math.max(0, i - AROUND);
+            if (size[i] * (i + AROUND + 1 - first) < PROMINENCE * (sums[i + AROUND + 1] - sums[first])) continue;
             double curve = size[i - 1] - 2 * size[i] + size[i + 1];
             double bin = i + (curve == 0 ? 0 : 0.5 * (size[i - 1] - size[i + 1]) / curve);
             double pitch = 69 + 12 * Math.log(bin * rate / SIZE / 440) / Math.log(2);
             int step = Math.floorMod((int) Math.round(pitch * STEPS), pitches.length);
             // Relative to its own moment, so that loud sections do not decide alone.
-            pitches[step] += Math.sqrt(size[i] / loudest);
+            double weight = Math.sqrt(size[i] / loudest);
+            pitches[step] += weight;
+            if (bin * rate / SIZE < BASS_HZ) bass[step] += weight;
         }
     }
 
     /** Camelot name such as {@code 8A}, or null when the music has no clear key. */
     String camelot() {
-        double[] classes = classes();
+        int tuning = tuning();
+        double[] classes = classes(pitches, tuning);
+        double[] roots = classes(bass, tuning);
         double best = MIN_MATCH;
         String name = null;
         for (int root = 0; root < 12; root++) {
+            int relative = (root + 9) % 12;
             double major = correlation(classes, MAJOR, root);
-            if (major > best) {
-                best = major;
-                name = number(root) + "B";
-            }
-            double minor = correlation(classes, MINOR, root);
-            if (minor > best) {
-                best = minor;
-                name = number(root + 3) + "A";
-            }
+            double minor = correlation(classes, MINOR, relative);
+            if (Math.max(major, minor) <= best) continue;
+            best = Math.max(major, minor);
+            boolean isMinor = minor + correlation(roots, MINOR, relative) > major + correlation(roots, MAJOR, root);
+            name = number(root) + (isMinor ? "A" : "B");
         }
         return name;
     }
@@ -92,14 +104,18 @@ final class KeyDetector {
         return (majorRoot * 7 + 7) % 12 + 1;
     }
 
-    /** Folds the fine histogram into semitones around the tuning that most of the energy agrees on. */
-    private double[] classes() {
+    /** The tuning that most of the energy agrees on, in steps away from 440 Hz. */
+    private int tuning() {
         double x = 0, y = 0;
         for (int i = 0; i < pitches.length; i++) {
             x += pitches[i] * Math.cos(2 * Math.PI * i / STEPS);
             y += pitches[i] * Math.sin(2 * Math.PI * i / STEPS);
         }
-        int tuning = (int) Math.round(Math.atan2(y, x) / (2 * Math.PI) * STEPS);
+        return (int) Math.round(Math.atan2(y, x) / (2 * Math.PI) * STEPS);
+    }
+
+    /** Folds a fine histogram into semitones. */
+    private static double[] classes(double[] pitches, int tuning) {
         double[] classes = new double[12];
         for (int i = 0; i < pitches.length; i++) {
             classes[Math.floorMod(Math.floorDiv(i - tuning + STEPS / 2, STEPS), 12)] += pitches[i];

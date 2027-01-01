@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.igorcv88.spotenhance.features.library.LibraryCopier;
+
 /** Finds a local track through the media library, which Spotify may already read, and decodes it. */
 final class LocalFileAnalyzer {
     private static final String[] COLUMNS = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
@@ -20,7 +22,8 @@ final class LocalFileAnalyzer {
 
     private LocalFileAnalyzer() {}
 
-    static TrackAnalysis analyze(Context context, String uri) throws IOException {
+    /** @param expectedBpm Spotify's tempo of the same music, or 0 */
+    static TrackAnalysis analyze(Context context, String uri, double expectedBpm) throws IOException {
         List<LocalFileMatcher.Candidate> files = files(context);
         LocalFileMatcher.Candidate file = LocalFileMatcher.find(uri, files);
         if (file == null) throw new FileNotFoundException("no single match among " + files.size() + " audio files");
@@ -28,7 +31,7 @@ final class LocalFileAnalyzer {
         AssetFileDescriptor descriptor = context.getContentResolver().openAssetFileDescriptor(content, "r");
         if (descriptor == null) throw new FileNotFoundException("file not readable");
         try (PcmDecoder decoder = PcmDecoder.open(descriptor, 0)) {
-            TrackAnalyzer analyzer = new TrackAnalyzer(decoder.sampleRate());
+            TrackAnalyzer analyzer = new TrackAnalyzer(decoder.sampleRate(), expectedBpm);
             float[] stereo = new float[2 * BLOCK];
             float[] mono = new float[BLOCK];
             for (int count; (count = decoder.read(stereo, BLOCK)) >= 0; ) {
@@ -36,6 +39,17 @@ final class LocalFileAnalyzer {
                 analyzer.add(mono, count);
             }
             return analyzer.finish();
+        }
+    }
+
+    /** Whether the track is a copy made by "Adjust library". */
+    static boolean isCopy(Context context, String uri) {
+        LocalFileMatcher.Candidate file = LocalFileMatcher.find(uri, files(context));
+        if (file == null) return false;
+        Uri content = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, file.id());
+        try (Cursor row = context.getContentResolver().query(content,
+                new String[]{MediaStore.Audio.Media.RELATIVE_PATH}, null, null, null)) {
+            return row != null && row.moveToFirst() && LibraryCopier.FOLDER.equals(row.getString(0));
         }
     }
 

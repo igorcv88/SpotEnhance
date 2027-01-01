@@ -42,6 +42,22 @@ public final class KeyDetectorTest {
         assertEquals("8A", detect(9, true, 446));
     }
 
+    /** Drums sound at every pitch and used to move the key by a fifth. */
+    @Test
+    public void noiseBelowTheTonesDoesNotMoveTheKey() {
+        KeyDetector detector = new KeyDetector(RATE);
+        java.util.Random random = new java.util.Random(5);
+        for (int degree : new int[]{0, 5, 7, 0, 5, 0}) {
+            int[] notes = {49 + degree, 49 + degree + 3, 49 + degree + 7};
+            for (int i = 0; i < RATE; i++) {
+                double value = random.nextGaussian() * 0.6;
+                for (int note : notes) value += Math.sin(2 * Math.PI * 440 * Math.pow(2, (note - 69) / 12.0) * i / RATE);
+                detector.add((float) (value * 0.1));
+            }
+        }
+        assertEquals("12A", detector.camelot());
+    }
+
     @Test
     public void silenceAndShortClipsHaveNoKey() {
         KeyDetector silence = new KeyDetector(RATE);

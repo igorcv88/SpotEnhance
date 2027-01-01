@@ -65,13 +65,14 @@ public final class HostSearch {
         bytes = method(profile, "mix.messageBytes", loader);
     }
 
-    public static void install(Context context, ClassLoader loader, ReflectionProfile profile) {
-        if (!profile.methodTargets().containsKey(SERVICES)) return;
+    /** Returns null when the search is not available. */
+    public static HostSearch install(Context context, ClassLoader loader, ReflectionProfile profile) {
+        if (!profile.methodTargets().containsKey(SERVICES)) return null;
         // Older versions cannot say who sent a request.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null;
         try {
             HostSearch host = new HostSearch(loader, profile);
-            if (!MixHookAllowlist.isAllowed(profile.methodTarget(SERVICES).descriptor(), false)) return;
+            if (!MixHookAllowlist.isAllowed(profile.methodTarget(SERVICES).descriptor(), false)) return null;
             XposedBridge.hookMethod((Constructor<?>) profile.resolveMethod(SERVICES, loader), new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -80,8 +81,10 @@ public final class HostSearch {
             });
             context.registerReceiver(host.receiver(), new IntentFilter(ACTION), Context.RECEIVER_EXPORTED);
             ModuleLog.info("Library search: active");
+            return host;
         } catch (Throwable failure) {
             ModuleLog.error("Library search: not available", failure);
+            return null;
         }
     }
 
@@ -112,7 +115,8 @@ public final class HostSearch {
         };
     }
 
-    private List<TrackMatch> find(String query) throws Exception {
+    /** Waits for the answer, so never call it on a thread of Spotify. */
+    public List<TrackMatch> find(String query) throws Exception {
         Exception last = new IOException("Spotify is not connected");
         // The newest one belongs to the signed-in session; an older one may not be allowed to search.
         for (Object factory : factories) {

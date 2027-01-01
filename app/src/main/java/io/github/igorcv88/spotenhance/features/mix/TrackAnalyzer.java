@@ -28,6 +28,7 @@ final class TrackAnalyzer {
     private static final double TIGHTNESS = 1600;
 
     private final int sampleRate;
+    private final double expectedBpm;
     private final double lowPass;
     private final BandWaveform waveform;
     private final KeyDetector key;
@@ -47,6 +48,12 @@ final class TrackAnalyzer {
     private double[] followed;
 
     TrackAnalyzer(int sampleRate) {
+        this(sampleRate, 0);
+    }
+
+    /** @param expectedBpm tempo known from elsewhere, or 0; beats are then only looked for close to it */
+    TrackAnalyzer(int sampleRate, double expectedBpm) {
+        this.expectedBpm = expectedBpm;
         if (sampleRate < 4000) throw new IllegalArgumentException("Unsupported sample rate " + sampleRate);
         this.sampleRate = sampleRate;
         this.lowPass = 1 - Math.exp(-2 * Math.PI * 150 / sampleRate);
@@ -144,6 +151,10 @@ final class TrackAnalyzer {
         return index < 0 || index >= hops ? 0f : values[index];
     }
 
+    /**
+     * The beat is the pulse that the music also repeats with after two beats and after a bar. Without the
+     * longer repeats, a syncopated rhythm such as 3+3+2 makes two thirds of the tempo look as good.
+     */
     private double findPeriod(float[] x) {
         double mean = 0;
         for (float v : x) mean += v;
@@ -155,11 +166,22 @@ final class TrackAnalyzer {
         double[] r = new double[max + 1];
         for (int lag = min; lag <= max; lag++) r[lag] = correlate(x, mean, lag) / zero;
 
+        double[] longer = new double[4 * max + 9];
+        for (int lag = 2 * min; lag < longer.length; lag++) {
+            longer[lag] = lag <= max ? r[lag] : correlate(x, mean, lag) / zero;
+        }
+
+        int expected = expected(r, min, max);
+        if (expected > 0) {
+            pulse = r[expected];
+            return expected + vertex(r[expected - 1], r[expected], r[expected + 1]);
+        }
         int best = min + 1;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (int lag = min + 1; lag < max; lag++) {
             double octaves = Math.log(60.0 * ENVELOPE_RATE / lag / 120) / Math.log(2);
-            double score = r[lag] * Math.exp(-0.5 * octaves * octaves);
+            double support = r[lag] + strongest(longer, 2 * lag, 2) + strongest(longer, 4 * lag, 4);
+            double score = support * Math.exp(-0.5 * octaves * octaves);
             if (score > bestScore) {
                 bestScore = score;
                 best = lag;
@@ -177,6 +199,23 @@ final class TrackAnalyzer {
         }
         pulse = r[best];
         return best + vertex(r[best - 1], r[best], r[best + 1]);
+    }
+
+    /** Strongest pulse near the expected tempo, or 0. Parts of a medley differ a little from its mean. */
+    private int expected(double[] r, int min, int max) {
+        if (!(expectedBpm > 0)) return 0;
+        double lag = 60.0 * ENVELOPE_RATE / expectedBpm;
+        int best = 0;
+        for (int i = Math.max(min + 1, (int) (lag * 0.96)); i <= Math.min(max - 1, Math.ceil(lag * 1.04)); i++) {
+            if (r[i] >= 0.05 && (best == 0 || r[i] > r[best])) best = i;
+        }
+        return best;
+    }
+
+    private static double strongest(double[] values, int centre, int reach) {
+        double best = 0;
+        for (int i = centre - reach; i <= centre + reach; i++) best = Math.max(best, values[i]);
+        return best;
     }
 
     /** Reads the period from up to 16 beats at once, which hides the rounding to hops. */

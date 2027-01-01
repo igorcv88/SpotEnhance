@@ -1,5 +1,6 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -42,6 +43,7 @@ final class CatalogBeats {
     private final Method subscribe;
     private final Method dispose;
     private final Method read;
+    private final Field value;
     private final Class<?> beatsType;
     private final Class<?> waveformType;
     private final Field beatList;
@@ -62,6 +64,7 @@ final class CatalogBeats {
         subscribe = (Method) profile.resolveMethod("mix.subscribe", loader);
         dispose = (Method) profile.resolveMethod("mix.dispose", loader);
         read = (Method) profile.resolveMethod("mix.readAnswer", loader);
+        value = profile.resolveField("mix.trackDataValue", loader);
         beatsType = profile.resolveMethod("mix.trackBeats", loader).getDeclaringClass();
         waveformType = profile.resolveMethod("mix.trackWaveform", loader).getDeclaringClass();
         beatList = profile.resolveField("mix.beatList", loader);
@@ -90,35 +93,16 @@ final class CatalogBeats {
         Pending pending = new Pending();
         if (tracks.putIfAbsent(uri, pending) != null) return;
         try {
-            ArrayList<Object> wanted = new ArrayList<>(List.of(
-                    item.newInstance(uri, beatsType, false), item.newInstance(uri, waveformType, false)));
-            Object answers = send.invoke(sender, query.newInstance(caller, false, items.newInstance(wanted, ADD_ALL)));
-            Class<?> consumer = subscribe.getParameterTypes()[0];
-            Object onAnswer = Proxy.newProxyInstance(consumer.getClassLoader(), new Class<?>[]{consumer},
-                    (proxy, method, args) -> switch (method.getName()) {
-                        case "hashCode" -> System.identityHashCode(proxy);
-                        case "equals" -> proxy == args[0];
-                        case "toString" -> "CatalogBeats";
-                        default -> {
-                            // Reading the answer passes through onTrackData below.
-                            if (args != null && args.length == 1 && read.getDeclaringClass().isInstance(args[0])) {
-                                read.invoke(args[0], beatsType, uri);
-                                read.invoke(args[0], waveformType, uri);
-                            }
-                            yield null;
-                        }
-                    });
-            Object onError = Proxy.newProxyInstance(consumer.getClassLoader(), new Class<?>[]{consumer},
-                    (proxy, method, args) -> switch (method.getName()) {
-                        case "hashCode" -> System.identityHashCode(proxy);
-                        case "equals" -> proxy == args[0];
-                        case "toString" -> "CatalogBeats errors";
-                        default -> {
-                            tracks.remove(uri, pending);
-                            pending.result.complete(null);
-                            yield null;
-                        }
-                    });
+            Object answers = ask(sender, uri, beatsType, waveformType);
+            // Reading the answer passes through onTrackData below.
+            Object onAnswer = consumer(answer -> {
+                read.invoke(answer, beatsType, uri);
+                read.invoke(answer, waveformType, uri);
+            });
+            Object onError = consumer(failure -> {
+                tracks.remove(uri, pending);
+                pending.result.complete(null);
+            });
             Object subscription = subscribe.invoke(answers, onAnswer, onError);
             synchronized (pending) {
                 pending.subscription = subscription;
@@ -129,6 +113,47 @@ final class CatalogBeats {
             pending.result.complete(null);
             ModuleLog.error("Mix probe: beats not requested", failure);
         }
+    }
+
+    /** Loads one kind of data of a catalog track. Waits, so never call it on a thread of Spotify. */
+    Object load(String uri, Class<?> type, long waitMs) throws Exception {
+        Object sender = client;
+        if (sender == null) throw new IOException("Spotify has not loaded any track data yet");
+        CompletableFuture<Object> result = new CompletableFuture<>();
+        Object subscription = subscribe.invoke(ask(sender, uri, type), consumer(answer -> {
+            Object found = value.get(read.invoke(answer, type, uri));
+            // The first answer can be empty while the data is still being fetched.
+            if (found != null) result.complete(found);
+        }), consumer(failure -> result.completeExceptionally((Throwable) failure)));
+        try {
+            return result.get(waitMs, TimeUnit.MILLISECONDS);
+        } finally {
+            dispose.invoke(subscription);
+        }
+    }
+
+    private Object ask(Object sender, String uri, Class<?>... types) throws ReflectiveOperationException {
+        ArrayList<Object> wanted = new ArrayList<>();
+        for (Class<?> type : types) wanted.add(item.newInstance(uri, type, false));
+        return send.invoke(sender, query.newInstance(caller, false, items.newInstance(wanted, ADD_ALL)));
+    }
+
+    private interface Action {
+        void accept(Object value) throws Exception;
+    }
+
+    private Object consumer(Action action) {
+        Class<?> type = subscribe.getParameterTypes()[0];
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) ->
+                switch (method.getName()) {
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    case "toString" -> "CatalogBeats";
+                    default -> {
+                        action.accept(args[0]);
+                        yield null;
+                    }
+                });
     }
 
     /** Called for everything that Spotify reads about a catalog track. */

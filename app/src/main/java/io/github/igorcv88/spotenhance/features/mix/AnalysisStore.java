@@ -17,7 +17,7 @@ import java.util.function.Supplier;
 /** Keeps analyses in Spotify's private files, so that each local track is analysed only once. */
 final class AnalysisStore {
     /** Raise it whenever the analysis gives other results. */
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
     private static final int MAX_ITEMS = 1 << 20;
 
     private final Supplier<File> folder;
@@ -26,12 +26,17 @@ final class AnalysisStore {
         this.folder = folder;
     }
 
-    /** Returns null when there is no usable analysis. */
-    TrackAnalysis load(String uri) {
+    /**
+     * @param expectedBpm tempo the analysis has to be based on, or 0 for any
+     * @return null when there is no usable analysis
+     */
+    TrackAnalysis load(String uri, double expectedBpm) {
         File file = file(uri);
         if (file == null || !file.isFile()) return null;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             if (in.readInt() != VERSION || !in.readUTF().equals(uri)) return null;
+            double based = in.readDouble();
+            if (expectedBpm > 0 && Math.abs(based - expectedBpm) > 0.01) return null;
             double duration = in.readDouble();
             BeatGrid grid = in.readBoolean() ? new BeatGrid(in.readDouble(), in.readDouble(), in.readDouble()) : null;
             String camelot = in.readBoolean() ? in.readUTF() : null;
@@ -49,7 +54,7 @@ final class AnalysisStore {
         }
     }
 
-    void save(String uri, TrackAnalysis analysis) throws IOException {
+    void save(String uri, double expectedBpm, TrackAnalysis analysis) throws IOException {
         File file = file(uri);
         if (file == null) throw new IOException("no private folder");
         File parent = file.getParentFile();
@@ -58,6 +63,7 @@ final class AnalysisStore {
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(fresh)))) {
             out.writeInt(VERSION);
             out.writeUTF(uri);
+            out.writeDouble(expectedBpm);
             out.writeDouble(analysis.durationMs());
             BeatGrid grid = analysis.grid();
             out.writeBoolean(grid != null);

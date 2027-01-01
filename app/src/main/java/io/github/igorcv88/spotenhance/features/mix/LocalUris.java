@@ -30,6 +30,10 @@ final class LocalUris {
         return part(uri, 2);
     }
 
+    static String album(String uri) {
+        return part(uri, 3);
+    }
+
     static String title(String uri) {
         return part(uri, 4);
     }

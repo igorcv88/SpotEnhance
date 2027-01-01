@@ -25,6 +25,7 @@ import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
 import io.github.igorcv88.spotenhance.bootstrap.MixHookAllowlist;
 import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
+import io.github.igorcv88.spotenhance.features.library.HostSearch;
 import io.github.igorcv88.spotenhance.telemetry.ThreadReport;
 
 /** Installs the hooks behind {@link MixPreviewProbe} and {@link LocalMixGate}; either all are active or none is. */
@@ -48,6 +49,7 @@ public final class MixProbeHooks {
     /** What Spotify's own parser uses when the mode is not given; 0 is invalid and crashes it. */
     private static final int KEY_MODE_UNKNOWN = 3;
     private static final long BEATS_WAIT_MS = 2500;
+    private static final long OFFICIAL_WAIT_MS = 10_000;
     /** The only thread of Spotify's core: while it waits, nothing in the app loads. */
     private static final String CORE_THREAD = "Core Thread";
     private static final int MAX_COMPUTED_LOGS = 40;
@@ -66,7 +68,8 @@ public final class MixProbeHooks {
         return profile.methodTargets().containsKey(SEND_SIGNAL);
     }
 
-    public static void install(ClassLoader loader, ReflectionProfile profile, FeatureHealth health) {
+    public static void install(ClassLoader loader, ReflectionProfile profile, FeatureHealth health,
+            HostSearch search) {
         if (!supports(profile)) {
             ModuleLog.info("Mix probe: not available for Spotify " + profile.versionName());
             return;
@@ -97,11 +100,27 @@ public final class MixProbeHooks {
             ScheduledExecutorService worker = singleThread("mix-analysis");
             LateAnswers late = new LateAnswers(reader::invoke, singleThread("mix-answers"),
                     line -> ModuleLog.info("Mix probe: " + line));
-            LocalAnalyses analyses = new LocalAnalyses(
-                    uri -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri),
-                    new AnalysisStore(() -> privateFile("spotenhance-mix-analyses")), worker,
-                    line -> ModuleLog.info("Mix probe: " + line), late::ready);
             CatalogBeats catalog = new CatalogBeats(loader, profile);
+            Class<?> tempoType = profile.resolveMethod("mix.trackTempo", loader).getDeclaringClass();
+            Field tempoBpm = profile.resolveField("mix.tempoBpm", loader);
+            OfficialTracks<Object> official = new OfficialTracks<>(
+                    new LocalRecipes(() -> privateFile("spotenhance-mix-links.properties")),
+                    uri -> LocalFileAnalyzer.isCopy(AndroidAppHelper.currentApplication(), uri),
+                    query -> search == null ? null : search.find(query),
+                    track -> catalog.load(track, tempoType, OFFICIAL_WAIT_MS), singleThread("mix-official"),
+                    SystemClock::elapsedRealtime, line -> ModuleLog.info("Mix probe: " + line), late::ready);
+            LocalAnalyses analyses = new LocalAnalyses(
+                    (uri, tempo) -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri, tempo),
+                    new AnalysisStore(() -> privateFile("spotenhance-mix-analyses")), worker,
+                    line -> ModuleLog.info("Mix probe: " + line), uri -> {
+                        official.start(uri);
+                        Object tempo = official.get(uri, 2 * OFFICIAL_WAIT_MS);
+                        try {
+                            return tempo == null ? 0 : tempoBpm.getDouble(tempo);
+                        } catch (IllegalAccessException impossible) {
+                            return 0;
+                        }
+                    }, late::ready);
             installed.add(hook(loader, profile, TRACK_DATA_SOURCE, false, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -109,7 +128,7 @@ public final class MixProbeHooks {
                 }
             }));
             installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile, analyses, catalog)));
-            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile, analyses, catalog, late)));
+            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile, analyses, catalog, late, official)));
             installed.add(hook(loader, profile, TRACK_DATA_READER, false, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
@@ -342,7 +361,7 @@ public final class MixProbeHooks {
      * tempo, key, beats and waveform come from the file, the cover is given as unknown.
      */
     private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile,
-            LocalAnalyses analyses, CatalogBeats catalog, LateAnswers late)
+            LocalAnalyses analyses, CatalogBeats catalog, LateAnswers late, OfficialTracks<?> official)
             throws ReflectiveOperationException {
         Method type = method(profile, "mix.trackDataType", loader);
         Field value = profile.resolveField("mix.trackDataValue", loader);
@@ -418,6 +437,13 @@ public final class MixProbeHooks {
                 }
                 // The editor refuses to open without these two, but accepts them as unknown.
                 if (wanted == tempo.getDeclaringClass()) {
+                    official.start(uri);
+                    Object known = official.get(uri, 0);
+                    if (known != null) return known;
+                    if (official.isPending(uri)) {
+                        late.missing(uri);
+                        if (!official.isPending(uri)) late.ready(uri);
+                    }
                     // Unknown at first when the analysis is still running; the reader gets it later.
                     TrackAnalysis analysis = analysis(uri);
                     double bpm = analysis != null && analysis.hasBeats() ? analysis.grid().bpm() : 0;

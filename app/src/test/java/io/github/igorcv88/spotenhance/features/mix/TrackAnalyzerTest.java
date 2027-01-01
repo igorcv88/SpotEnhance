@@ -96,6 +96,32 @@ public final class TrackAnalyzerTest {
         assertTrue(near + " of " + expected.size(), near > expected.size() * 0.9);
     }
 
+    /** The 3+3+2 bass of Brazilian funk repeats every one and a half beats, which used to give 97 instead of 145. */
+    @Test
+    public void syncopatedBassKeepsTheTempo() {
+        int rate = 24000;
+        float[] audio = new float[rate * 90];
+        double step = rate * 60 / 145.0 / 4;
+        for (int bar = 0; bar * 16 * step < audio.length; bar++) {
+            for (int hit : new int[]{0, 6, 12}) Signals.click(audio, Math.round((bar * 16 + hit) * step), rate, 1);
+            for (int hit : new int[]{4, 8}) Signals.click(audio, Math.round((bar * 16 + hit) * step), rate, 0.35f);
+        }
+        assertEquals(145, analyse(audio, rate).grid().bpm(), 0.3);
+    }
+
+    @Test
+    public void aKnownTempoDecidesBetweenPulses() {
+        float[] clicks = Signals.clicks(24000, 30, 150, 0);
+        for (double known : new double[]{75, 150, 148}) {
+            TrackAnalyzer analyzer = new TrackAnalyzer(24000, known);
+            analyzer.add(clicks, clicks.length);
+            assertEquals(known == 75 ? 75 : 150, analyzer.finish().grid().bpm(), 0.1);
+        }
+        TrackAnalyzer wrong = new TrackAnalyzer(24000, 111);
+        wrong.add(clicks, clicks.length);
+        assertEquals(150, wrong.finish().grid().bpm(), 0.1);
+    }
+
     @Test
     public void silenceShortClipsAndNoiseHaveNoReliableGrid() {
         assertNull(analyse(new float[24000 * 10], 24000).grid());
