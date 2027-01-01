@@ -47,6 +47,13 @@ public final class MixPreviewProbeTest {
     }
 
     @Test
+    public void aPairThatAlreadyHasALocalTrackIsNotSwapped() {
+        probe.onPlayerState("spotify:playlist:x", "spotify:local:::Other:10", "playing", Map.of());
+        assertNull(probe.onSignal("automix-preview", PreviewTrackSwapTest.preview(LOCAL, LOCAL, true)));
+        assertTrue(log.get(log.size() - 1).contains("already has a local track"));
+    }
+
+    @Test
     public void neverTouchesOtherSignals() {
         probe.onPlayerState("spotify:playlist:x", LOCAL, "playing", Map.of());
         String preview = PreviewTrackSwapTest.preview(TRACK, TRACK, true);

@@ -7,9 +7,13 @@ import java.util.Map;
  * {@link CosmeticHookAllowlist} so that list keeps rejecting every playback domain.
  */
 public final class MixHookAllowlist {
-    /** Descriptor to whether the hook may change what the host sends. */
+    /** Descriptor to whether the hook may change the host's arguments or result. */
     private static final Map<String, Boolean> TARGETS = Map.of(
             "Lp/dd8;->d0(Lcom/spotify/player/esperanto/proto/EsSignalRequest$SignalRequest;Lp/uxo;)Ljava/lang/Object;",
+            true,
+            "Lp/enh0;-><init>(Ljava/lang/String;ILjava/lang/String;Lp/i0r1;ZLjava/util/List;Ljava/util/Map;Lp/ltb1;Ljava/lang/String;ZZZZLp/xkf1;Lp/xkf1;Lp/z1p0;Lp/bl40;)V",
+            true,
+            "Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;",
             true,
             "Lcom/spotify/player/model/AutoValue_PlayerState$Builder;->build()Lcom/spotify/player/model/PlayerState;",
             false);

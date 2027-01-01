@@ -23,7 +23,7 @@ final class PreviewTrackSwap {
 
     /** Returns the new argument, or null when it must be sent unchanged. */
     static String swapSecondTrack(String argument, String localUri) {
-        if (argument == null || !isLocal(localUri)) return null;
+        if (argument == null || !LocalUris.isLocal(localUri)) return null;
         byte[] uri = localUri.getBytes(StandardCharsets.UTF_8);
         boolean[] replaced = new boolean[2];
         try {
@@ -42,10 +42,6 @@ final class PreviewTrackSwap {
         } catch (IllegalArgumentException unreadable) {
             return null;
         }
-    }
-
-    static boolean isLocal(String uri) {
-        return uri != null && uri.startsWith("spotify:local:");
     }
 
     private static byte[] swapOverlap(byte[] overlap, byte[] uri, boolean[] replaced) {

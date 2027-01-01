@@ -1,5 +1,6 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -34,7 +35,7 @@ final class MixPreviewProbe {
 
     synchronized void onPlayerState(String contextUri, String uri, String playback, Map<?, ?> metadata) {
         if (!PREVIEW_CONTEXT.equals(contextUri)) {
-            String local = PreviewTrackSwap.isLocal(uri) ? uri : null;
+            String local = LocalUris.isLocal(uri) ? uri : null;
             if (!Objects.equals(local, lastLocal)) {
                 lastLocal = local;
                 log.accept(local == null ? "catalog track played: previews stay original"
@@ -58,6 +59,10 @@ final class MixPreviewProbe {
         watching = true;
         watchStart = clock.getAsLong();
         lastState = null;
+        if (argument != null && LocalUris.mentionedIn(argument.getBytes(StandardCharsets.ISO_8859_1))) {
+            log.accept("preview sent unchanged (pair already has a local track)");
+            return null;
+        }
         if (lastLocal == null) {
             log.accept("preview sent unchanged (original second track)");
             return null;

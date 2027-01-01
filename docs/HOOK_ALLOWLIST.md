@@ -39,7 +39,11 @@ Decisão do usuário em 2026-12-31: hooks no Mix são permitidos **somente para 
 
 | Alvo (9.2.14.2576) | Acesso | Uso |
 |---|---|---|
-| `AutoValue_PlayerState$Builder#build()` | somente leitura | Lembrar a última faixa `spotify:local:` tocada e registrar o estado após a prévia. |
-| `p.dd8#d0(SignalRequest, …)` | altera o argumento do sinal `automix-preview`; qualquer outro sinal passa intacto | Teste: trocar a segunda faixa da prévia por essa faixa local. |
+| `AutoValue_PlayerState$Builder#build()` | somente leitura | Saber se a última faixa tocada fora da prévia é `spotify:local:` e registrar o estado após a prévia. |
+| `p.dd8#d0(SignalRequest, …)` | altera o argumento do sinal `automix-preview`; qualquer outro sinal passa intacto | Teste: trocar a segunda faixa da prévia por essa faixa local. Par que já contém faixa local não é trocado. |
+| `p.enh0#<init>` (item de playlist) | troca o mapa de metadados só quando a URI do item é `spotify:local:` | Remover `not-mixable` e `not-mixable.reason`, para o editor abrir no par. |
+| `p.orh0#v(playlist, item, sinal, dados, …)` | devolve falha para `set-transition` quando o item ou a receita contém faixa local; o resto passa intacto | Impedir que a transição de uma faixa local seja gravada na playlist oficial. |
 
-O teste (`mixLocalProbe`, desligado por padrão) é temporário e é o único caso em que um par só de catálogo é alterado: a troca vale apenas para a mensagem de prévia, nunca para o modelo do editor nem para o sinal `set-transition`, que salva a transição. Ligado, ele registra no log do LSPosed a URI da faixa em reprodução, que em arquivos locais contém artista, álbum e título.
+A proteção do salvamento é instalada antes do desbloqueio; se qualquer hook falhar, todos são removidos. Limite conhecido: remover uma transição pelo item de catálogo vizinho não cita a faixa local e não é bloqueado.
+
+O teste (`mixLocalProbe`, desligado por padrão) é temporário. Um par só de catálogo só é alterado na prévia, e apenas se a última faixa tocada for local: a troca vale para a mensagem de prévia, nunca para o modelo do editor. Ligado, ele registra no log do LSPosed a URI da faixa em reprodução e dos itens locais, que contém artista, álbum e título.

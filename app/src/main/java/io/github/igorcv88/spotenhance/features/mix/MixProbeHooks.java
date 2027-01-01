@@ -2,6 +2,7 @@ package io.github.igorcv88.spotenhance.features.mix;
 
 import android.os.SystemClock;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -15,10 +16,15 @@ import io.github.igorcv88.spotenhance.bootstrap.MixHookAllowlist;
 import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 
-/** Installs the two hooks behind {@link MixPreviewProbe}; either both are active or neither is. */
+/** Installs the hooks behind {@link MixPreviewProbe} and {@link LocalMixGate}; either all are active or none is. */
 public final class MixProbeHooks {
     public static final String SEND_SIGNAL = "mix.sendSignal";
     public static final String PLAYER_STATE = "artwork.playerStateBuild";
+    public static final String PLAYLIST_ITEM = "mix.playlistItem";
+    public static final String ITEM_SIGNAL = "mix.itemSignal";
+    private static final int ITEM_ID = 0;
+    private static final int ITEM_URI = 2;
+    private static final int ITEM_METADATA = 6;
     private static final String SURFACE = "mixprobe";
 
     private MixProbeHooks() {}
@@ -38,6 +44,10 @@ public final class MixProbeHooks {
                     line -> ModuleLog.info("Mix probe: " + line), SystemClock::elapsedRealtime);
             installed.add(hook(loader, profile, PLAYER_STATE, false, stateObserver(loader, profile, probe)));
             installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe)));
+            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line));
+            // The save guard goes first: the editor must never open for a local pair without it.
+            installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
+            installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
             health.recordAttach(SURFACE);
             ModuleLog.info("Mix probe: active");
         } catch (Throwable failure) {
@@ -106,6 +116,41 @@ public final class MixProbeHooks {
                     if (swapped != null) argument.set(request, swapped);
                 } catch (Throwable failure) {
                     ModuleLog.error("Mix probe: signal left unchanged", failure);
+                }
+            }
+        };
+    }
+
+    private static XC_MethodHook itemUnlocker(LocalMixGate gate) {
+        return new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    Map<?, ?> unlocked = gate.unlock((String) param.args[ITEM_ID], (String) param.args[ITEM_URI],
+                            (Map<?, ?>) param.args[ITEM_METADATA]);
+                    if (unlocked != null) param.args[ITEM_METADATA] = unlocked;
+                } catch (Throwable failure) {
+                    ModuleLog.error("Mix probe: playlist item left unchanged", failure);
+                }
+            }
+        };
+    }
+
+    private static XC_MethodHook saveGuard(ClassLoader loader, ReflectionProfile profile, LocalMixGate gate)
+            throws ReflectiveOperationException {
+        Method bytes = method(profile, "mix.bytes", loader);
+        Constructor<?> failed = (Constructor<?>) profile.resolveMethod("mix.failedResult", loader);
+        Constructor<?> reason = (Constructor<?>) profile.resolveMethod("mix.failure", loader);
+        return new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                String signal = (String) param.args[2];
+                if (!LocalMixGate.SAVE_SIGNAL.equals(signal)) return;
+                Object payload = param.args[3];
+                if (gate.blocksSave(signal, (String) param.args[1],
+                        payload == null ? null : (byte[]) bytes.invoke(payload))) {
+                    // The result type Spotify itself returns when a playlist change fails.
+                    param.setResult(failed.newInstance(reason.newInstance("Not saved: local track", -1)));
                 }
             }
         };

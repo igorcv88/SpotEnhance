@@ -1,0 +1,38 @@
+package io.github.igorcv88.spotenhance.features.mix;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+/** Recognises local files, also inside encoded messages. */
+final class LocalUris {
+    private static final String PREFIX = "spotify:local:";
+    private static final String[] ENCODED = encodings();
+
+    private LocalUris() {}
+
+    static boolean isLocal(String uri) {
+        return uri != null && uri.startsWith(PREFIX);
+    }
+
+    /** True when the message names a local file, directly or inside a Base64 value. */
+    static boolean mentionedIn(byte[] message) {
+        String text = new String(message, StandardCharsets.ISO_8859_1);
+        if (text.contains(PREFIX)) return true;
+        String standard = text.replace('-', '+').replace('_', '/');
+        for (String encoded : ENCODED) {
+            if (standard.contains(encoded)) return true;
+        }
+        return false;
+    }
+
+    /** Base64 reads three bytes at a time, so the prefix has three spellings; edge characters mix with neighbours. */
+    private static String[] encodings() {
+        String[] result = new String[3];
+        for (int shift = 0; shift < 3; shift++) {
+            byte[] padded = (" ".repeat(shift) + PREFIX).getBytes(StandardCharsets.US_ASCII);
+            String encoded = Base64.getEncoder().withoutPadding().encodeToString(padded);
+            result[shift] = encoded.substring((shift * 8 + 5) / 6, padded.length * 8 / 6);
+        }
+        return result;
+    }
+}
