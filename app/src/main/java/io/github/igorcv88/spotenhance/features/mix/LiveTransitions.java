@@ -180,7 +180,8 @@ final class LiveTransitions {
         if (pair.equals(noted)) return;
         noted = pair;
         log.accept("pair " + pair + (transition != null ? " mixes at " + transition.startA()
-                : " has no transition yet"));
+                : isMixed(now) ? " has no transition yet" : " is in a playlist without Mix, context=" + now.contextUri()
+                        + " mix=" + (now.contextMetadata() == null ? null : now.contextMetadata().get("mix"))));
     }
 
     private void forget() {
@@ -189,11 +190,14 @@ final class LiveTransitions {
         mixing = null;
     }
 
+    private static boolean isMixed(Now now) {
+        return now.contextUri() != null && now.contextUri().startsWith(PLAYLIST) && now.contextMetadata() != null
+                && "true".equals(String.valueOf(now.contextMetadata().get("mix")));
+    }
+
     /** Returns the kept transition between the current and the next track, or null. */
     private KeptTransition next(Now now) {
-        if (now.next() == null || now.current().uid() == null || now.contextUri() == null
-                || !now.contextUri().startsWith(PLAYLIST) || now.contextMetadata() == null
-                || !"true".equals(String.valueOf(now.contextMetadata().get("mix")))) return null;
+        if (now.next() == null || now.current().uid() == null || !isMixed(now)) return null;
         String first = now.current().uri();
         String second = now.next().uri();
         if (!LocalUris.isLocal(first) && !LocalUris.isLocal(second)) return null;

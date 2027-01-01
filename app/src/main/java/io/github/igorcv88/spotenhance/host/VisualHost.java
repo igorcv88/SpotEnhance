@@ -21,6 +21,7 @@ import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.features.chrome.MiniPlayerChromeController;
 import io.github.igorcv88.spotenhance.features.chrome.NavbarChromeController;
+import io.github.igorcv88.spotenhance.features.chrome.OverlayChrome;
 import io.github.igorcv88.spotenhance.features.chrome.DrawerChrome;
 import io.github.igorcv88.spotenhance.features.headers.HeaderChrome;
 import io.github.igorcv88.spotenhance.features.sheets.SheetChrome;
@@ -47,6 +48,7 @@ public final class VisualHost implements PageLifecycle.Listener {
         final ViewTreeObserver.OnScrollChangedListener scrollWatcher;
         final View decorView;
         final DrawerChrome drawer;
+        final OverlayChrome overlay;
         final ViewTreeObserver.OnPreDrawListener frameWatcher;
         final ViewTreeObserver.OnGlobalLayoutListener layoutWatcher;
 
@@ -78,6 +80,7 @@ public final class VisualHost implements PageLifecycle.Listener {
                 }
             };
             this.drawer = new DrawerChrome(decorView);
+            this.overlay = new OverlayChrome(decorView);
             this.frameWatcher = () -> {
                 try {
                     drawer.frame();
@@ -99,7 +102,10 @@ public final class VisualHost implements PageLifecycle.Listener {
             miniPlayer.scanAndBindHierarchy(decorView, config);
             navbar.onImeStateChanged(ViewTreeAdapter.extractImeBottomInset(decorView) > 0, config);
             decorator.sync(HeaderChrome.SPECS, config);
-            if (config.isSurfaceEnabled(SheetChrome.SHEETS)) drawer.scan();
+            if (config.isSurfaceEnabled(SheetChrome.SHEETS)) {
+                drawer.scan();
+                overlay.scan();
+            }
         }
 
         void destroy() {
@@ -110,6 +116,7 @@ public final class VisualHost implements PageLifecycle.Listener {
                 vto.removeOnScrollChangedListener(scrollWatcher);
             }
             drawer.release();
+            overlay.release();
             decorator.release();
             navbar.restoreAll();
             miniPlayer.restoreAll();

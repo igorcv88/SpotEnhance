@@ -15,6 +15,7 @@ import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -26,6 +27,7 @@ import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
 import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
 import io.github.igorcv88.spotenhance.glass.GlassLayer;
+import io.github.igorcv88.spotenhance.glass.PageBlur;
 import io.github.igorcv88.spotenhance.host.OriginalStateStore;
 import io.github.igorcv88.spotenhance.host.SurfaceDecorator;
 import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
@@ -47,7 +49,10 @@ public final class SheetChrome implements PageLifecycle.Listener {
     private static final float BLUR_RADIUS_DP = 24f;
     private static final int OPAQUE_ALPHA = 0xF0;
     /** Over a blurred screen. */
-    private static final int GLASS_ALPHA = 0xA8;
+    private static final int GLASS_ALPHA = 0x80;
+    /** The blur already sets the page apart. */
+    private static final long REMOVAL_CHECK_MS = 700;
+    private static final float GLASS_DIM = 0.25f;
     private static final int LYRICS_CARD_COLOR = 0x33000000;
 
     private enum Shape { SHEET, FLAT, CARD }
@@ -68,6 +73,8 @@ public final class SheetChrome implements PageLifecycle.Listener {
     private final FeatureHealth health;
     private final Predicate<Context> crossWindowBlur;
     private final Map<View, WindowSession> windows = new IdentityHashMap<>();
+    /** Contents of the activity in front; what a dialog or translucent activity lies over. */
+    private WeakReference<View> front = new WeakReference<>(null);
 
     public SheetChrome(ConfigSnapshot config, FeatureHealth health) {
         this(config, health, context -> {
@@ -87,7 +94,11 @@ public final class SheetChrome implements PageLifecycle.Listener {
         TypedArray style = activity.obtainStyledAttributes(new int[]{android.R.attr.windowIsTranslucent});
         boolean overlay = style.getBoolean(0, false);
         style.recycle();
-        attach(activity.getWindow(), activity, false, overlay);
+        View content = activity.findViewById(android.R.id.content);
+        View behind = front.get();
+        if (content != behind) attach(activity.getWindow(), activity, false, overlay, behind);
+        else attach(activity.getWindow(), activity, false, overlay, null);
+        front = new WeakReference<>(content);
     }
 
     @Override
@@ -103,7 +114,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
 
     /** Dialogs have their own window; it is released when the window detaches. */
     public void onDialogShown(Dialog dialog) {
-        if (dialog != null) attach(dialog.getWindow(), dialog.getContext(), true, true);
+        if (dialog != null) attach(dialog.getWindow(), dialog.getContext(), true, true, front.get());
     }
 
     int windowCount() {
@@ -119,7 +130,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
         }
     }
 
-    private void attach(Window window, Context context, boolean dialog, boolean overlay) {
+    private void attach(Window window, Context context, boolean dialog, boolean overlay, View behind) {
         if (window == null || !(config.isSurfaceEnabled(SHEETS) || config.isSurfaceEnabled(LYRICS))) {
             return;
         }
@@ -127,12 +138,14 @@ public final class SheetChrome implements PageLifecycle.Listener {
         View decor = window.getDecorView();
         WindowSession session = windows.get(decor);
         if (session == null) {
-            session = new WindowSession(window, decor, context, dialog, overlay);
+            session = new WindowSession(window, decor, context, dialog, overlay, overlay ? behind : null);
             windows.put(decor, session);
             decor.addOnAttachStateChangeListener(session);
             decor.getViewTreeObserver().addOnGlobalLayoutListener(session);
         }
         session.onGlobalLayout();
+        // Otherwise the page below would stay blurred until the next dialog.
+        if (dialog && behind != null) behind.postDelayed(this::releaseRemovedDialogs, REMOVAL_CHECK_MS);
     }
 
     private void release(View decor) {
@@ -154,8 +167,12 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private boolean blurred;
         private int savedBlurRadius;
         private boolean hadBlurFlag;
+        private float savedDim;
+        /** The page below, when it belongs to this app. */
+        private final WeakReference<View> behind;
 
-        WindowSession(Window window, View decor, Context context, boolean dialog, boolean overlay) {
+        WindowSession(Window window, View decor, Context context, boolean dialog, boolean overlay, View behind) {
+            this.behind = new WeakReference<>(behind);
             this.overlay = overlay;
             this.window = window;
             this.decor = decor;
@@ -200,7 +217,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                     store.restore(view);
                 }
             }
-            boolean blur = overlay && crossWindowBlur.test(context);
+            boolean blur = overlay && (behind.get() != null || crossWindowBlur.test(context));
             for (Map.Entry<View, Shape> entry : wanted.entrySet()) {
                 style(entry.getKey(), entry.getValue(), blur);
             }
@@ -270,13 +287,18 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private void setBlur(boolean enable, boolean notify) {
             if (enable == blurred) return;
             WindowManager.LayoutParams attributes = window.getAttributes();
+            View page = behind.get();
+            PageBlur.set(page, this, enable);
             if (enable) {
+                savedDim = attributes.dimAmount;
+                attributes.dimAmount = Math.min(savedDim, GLASS_DIM);
                 hadBlurFlag = (attributes.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
                 savedBlurRadius = attributes.getBlurBehindRadius();
-                attributes.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                attributes.setBlurBehindRadius(
+                if (page == null) attributes.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                if (page == null) attributes.setBlurBehindRadius(
                         Math.round(BLUR_RADIUS_DP * context.getResources().getDisplayMetrics().density));
             } else {
+                attributes.dimAmount = savedDim;
                 if (!hadBlurFlag) attributes.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
                 attributes.setBlurBehindRadius(savedBlurRadius);
             }

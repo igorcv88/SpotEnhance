@@ -1,15 +1,18 @@
 package io.github.igorcv88.spotenhance.features.chrome;
 
 import android.graphics.Rect;
-import android.graphics.RenderEffect;
-import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewParent;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.glass.GlassLayer;
+import io.github.igorcv88.spotenhance.glass.PageBlur;
 import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 
 /** Glass for the side menu: the page behind it blurs as the menu slides in. */
@@ -23,6 +26,12 @@ public final class DrawerChrome {
     private View panel;
     private View page;
     private int step;
+    /** The host paints the panel black, which also keeps it from drawing the page behind it. */
+    private final Map<View, Drawable> painted = new LinkedHashMap<>();
+    private static final int PANEL = 0x59101014;
+    private static final int SCRIM = 0x59000000;
+    private static final int HOST_SCRIM = 0xB3000000;
+    private View drawer;
 
     public DrawerChrome(View root) {
         this.root = root;
@@ -30,9 +39,10 @@ public final class DrawerChrome {
 
     /** Call after a layout pass. */
     public void scan() {
-        View drawer = ViewTreeAdapter.findFirstByEntryNames(root, DRAWER);
-        if (drawer != null && panel != null && page != null && contains(panel, drawer)) return;
+        View found = ViewTreeAdapter.findFirstByEntryNames(root, DRAWER);
+        if (found != null && found == drawer && panel != null && page != null && contains(panel, found)) return;
         release();
+        drawer = found;
         if (drawer == null) return;
         page = ViewTreeAdapter.findFirstByClassName(root, PAGE);
         if (page == null) return;
@@ -57,18 +67,45 @@ public final class DrawerChrome {
 
     private void show(int next) {
         if (next == step) return;
-        if (step == 0) GlassLayer.apply(panel);
+        if (step == 0) makeClear();
         step = next;
         float radius = BLUR_DP * page.getResources().getDisplayMetrics().density * next / STEPS;
-        page.setRenderEffect(next == 0 ? null
-                : RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
-        if (next == 0) GlassLayer.remove(panel);
+        page.setRenderEffect(PageBlur.effect(radius));
+        if (next == 0) restore();
+    }
+
+    private void makeClear() {
+        for (View v = drawer; v != null; v = v == panel ? null : (View) v.getParent()) {
+            if (v.getBackground() == null) continue;
+            painted.put(v, v.getBackground());
+            v.setBackground(null);
+        }
+        painted.putIfAbsent(panel, panel.getBackground());
+        panel.setBackgroundColor(PANEL);
+        GlassLayer.apply(drawer);
+        scrim(SCRIM);
+    }
+
+    private void restore() {
+        if (drawer != null) GlassLayer.remove(drawer);
+        painted.forEach(View::setBackground);
+        painted.clear();
+        scrim(HOST_SCRIM);
+    }
+
+    private void scrim(int color) {
+        try {
+            page.getParent().getClass().getMethod("setScrimColor", int.class).invoke(page.getParent(), color);
+        } catch (ReflectiveOperationException unavailable) {
+            ModuleLog.info("Side menu keeps its dark background");
+        }
     }
 
     public void release() {
         if (panel != null && page != null) show(0);
         panel = null;
         page = null;
+        drawer = null;
     }
 
     private static boolean contains(View ancestor, View view) {

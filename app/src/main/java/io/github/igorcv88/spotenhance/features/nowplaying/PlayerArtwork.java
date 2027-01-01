@@ -8,13 +8,20 @@ import android.graphics.Bitmap;
  * @param image the host's own bitmap, possibly only readable by the GPU
  * @param soft tiny blurred copy that fills the screen behind the controls
  * @param colours the pixels of {@code soft}
+ * @param rounded whether the host has cut off the corners
+ * @param original whether it comes from the file instead of the host's smaller copy
  */
-record PlayerArtwork(Bitmap image, Bitmap soft, int[] colours) {
+record PlayerArtwork(Bitmap image, Bitmap soft, int[] colours, boolean rounded, boolean original) {
     static final int SOFT_SIZE = 24;
     private static final int SAME = 6;
 
     /** Takes a software bitmap. */
     static PlayerArtwork of(Bitmap image, Bitmap readable) {
+        return of(image, readable, false);
+    }
+
+    static PlayerArtwork of(Bitmap image, Bitmap readable, boolean original) {
+        boolean rounded = readable.getPixel(0, 0) >>> 24 < 250;
         int size = SOFT_SIZE;
         Bitmap small = readable;
         // Halving keeps every pixel in the mean; one big step would pick single pixels.
@@ -24,20 +31,25 @@ record PlayerArtwork(Bitmap image, Bitmap soft, int[] colours) {
         int[] pixels = new int[size * size];
         Bitmap.createScaledBitmap(small, size, size, true).getPixels(pixels, 0, size, 0, 0, size, size);
         for (int pass = 0; pass < 3; pass++) pixels = blur(pixels, size);
-        return new PlayerArtwork(image, Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888), pixels);
+        return new PlayerArtwork(image, Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888), pixels,
+                rounded, original);
     }
 
     /** The same cover can arrive as another bitmap, for example from the next page of the carousel. */
     boolean looksLike(PlayerArtwork other) {
         if (other == null) return false;
-        if (other.image == image) return true;
+        return other.image == image || difference(other) < SAME;
+    }
+
+    /** Mean difference per colour channel. */
+    int difference(PlayerArtwork other) {
         long difference = 0;
         for (int i = 0; i < colours.length; i++) {
             for (int shift = 0; shift <= 16; shift += 8) {
                 difference += Math.abs((colours[i] >> shift & 255) - (other.colours[i] >> shift & 255));
             }
         }
-        return difference < (long) SAME * 3 * SOFT_SIZE * SOFT_SIZE;
+        return (int) (difference / (3 * SOFT_SIZE * SOFT_SIZE));
     }
 
     private static int[] blur(int[] in, int size) {

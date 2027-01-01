@@ -1,0 +1,148 @@
+package io.github.igorcv88.spotenhance.features.chrome;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.view.View;
+import android.widget.FrameLayout;
+
+import com.spotify.mainlayout.ui.view.MainLayout;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+
+import io.github.igorcv88.spotenhance.R;
+import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
+import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
+import io.github.igorcv88.spotenhance.features.sheets.SheetChrome;
+import io.github.igorcv88.spotenhance.glass.PageBlur;
+
+@RunWith(RobolectricTestRunner.class)
+public final class PanelGlassTest {
+    public static final class DrawerHost extends FrameLayout {
+        int scrim = 0xB3000000;
+
+        DrawerHost(Context context) {
+            super(context);
+        }
+
+        public void setScrimColor(int color) {
+            scrim = color;
+        }
+    }
+
+    private Activity activity;
+    private DrawerHost host;
+    private MainLayout page;
+
+    @Before
+    public void setUp() {
+        activity = Robolectric.buildActivity(Activity.class).setup().get();
+        host = new DrawerHost(activity);
+        page = new MainLayout(activity);
+        host.addView(page, new FrameLayout.LayoutParams(600, 1000));
+        activity.setContentView(host);
+    }
+
+    private void layout() {
+        host.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY));
+        host.layout(0, 0, 600, 1000);
+    }
+
+    @Test
+    public void openSideMenuLetsThePageThroughAndGivesTheBlackPanelBack() {
+        Drawable black = new ColorDrawable(Color.BLACK);
+        Drawable grey = new ColorDrawable(0xFF1F1F1F);
+        FrameLayout panel = new FrameLayout(activity);
+        panel.setBackground(black);
+        FrameLayout inner = new FrameLayout(activity);
+        inner.setBackground(grey);
+        View compose = new View(activity);
+        compose.setId(R.id.sidedrawer_compose_view);
+        inner.addView(compose);
+        panel.addView(inner);
+        host.addView(panel, new FrameLayout.LayoutParams(460, 1000));
+        layout();
+
+        DrawerChrome chrome = new DrawerChrome(host);
+        chrome.scan();
+        panel.offsetLeftAndRight(-460);
+        chrome.frame();
+        assertSame("closed: untouched", black, panel.getBackground());
+
+        panel.offsetLeftAndRight(460);
+        chrome.frame();
+        assertTrue(Color.alpha(((ColorDrawable) panel.getBackground()).getColor()) < 128);
+        assertNull(inner.getBackground());
+        assertTrue(Color.alpha(host.scrim) < 128);
+        assertEquals(View.LAYER_TYPE_HARDWARE, compose.getLayerType());
+
+        chrome.release();
+        assertSame(black, panel.getBackground());
+        assertSame(grey, inner.getBackground());
+        assertEquals(0xB3000000, host.scrim);
+        assertEquals(View.LAYER_TYPE_NONE, compose.getLayerType());
+    }
+
+    @Test
+    public void createMenuBecomesGlassOnlyWhileItIsOpen() {
+        FrameLayout content = new FrameLayout(activity);
+        content.setId(R.id.coordinator_layout);
+        FrameLayout overlay = new FrameLayout(activity);
+        overlay.setId(R.id.fragment_overlay_container);
+        page.addView(content);
+        page.addView(overlay);
+        layout();
+        OverlayChrome chrome = new OverlayChrome(host);
+        chrome.scan();
+        assertFalse(PageBlur.isBlurred(content));
+
+        View menu = new View(activity);
+        overlay.addView(menu, new FrameLayout.LayoutParams(300, 300));
+        layout();
+        chrome.scan();
+        assertTrue(PageBlur.isBlurred(content));
+        assertEquals(View.LAYER_TYPE_HARDWARE, overlay.getLayerType());
+
+        overlay.removeView(menu);
+        chrome.scan();
+        assertFalse(PageBlur.isBlurred(content));
+        assertEquals(View.LAYER_TYPE_NONE, overlay.getLayerType());
+    }
+
+    @Test
+    public void dialogBlursThePageWithoutHelpFromTheSystem() {
+        ConfigSnapshot on = ConfigSnapshot.bootstrapDefault().toBuilder().effectsEnabled(true).build();
+        SheetChrome chrome = new SheetChrome(on, new FeatureHealth());
+        chrome.onActivityResumed(activity);
+        View content = activity.findViewById(android.R.id.content);
+
+        Dialog dialog = new Dialog(activity);
+        FrameLayout sheet = new FrameLayout(dialog.getContext());
+        sheet.setId(R.id.design_bottom_sheet);
+        sheet.setBackground(new ColorDrawable(0xFF282828));
+        dialog.setContentView(sheet);
+        dialog.show();
+        float dim = dialog.getWindow().getAttributes().dimAmount;
+        chrome.onDialogShown(dialog);
+        assertTrue(PageBlur.isBlurred(content));
+        assertTrue(dialog.getWindow().getAttributes().dimAmount <= Math.min(dim, 0.25f));
+
+        dialog.dismiss();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+        assertFalse(PageBlur.isBlurred(content));
+    }
+}

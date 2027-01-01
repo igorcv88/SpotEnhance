@@ -192,6 +192,65 @@ public final class PlayerMixTest {
         controller.onActivityPaused(activity);
     }
 
+    /** Like the fade of the host's image loader, which is no platform class. */
+    private static final class HostFade extends android.graphics.drawable.ColorDrawable {
+        private final Drawable a;
+        private final Drawable b = new ColorDrawable(Color.GRAY);
+
+        HostFade(Drawable cover) {
+            a = cover;
+        }
+    }
+
+    @Test
+    public void aCoverInTheHostsOwnFadeIsRead() throws Exception {
+        first.setImageDrawable(new HostFade(first.getDrawable()));
+        controller.onActivityResumed(activity);
+        settle();
+        assertTrue(page.getBackground() instanceof PlayerBackdrop);
+        assertEquals("the native cover never shows on top", 0, first.getTransitionAlpha(), 0);
+        controller.onActivityPaused(activity);
+    }
+
+    @Test
+    public void controlsGetGlassPlatesAndReturnToTheirOwnBackground() throws Exception {
+        Drawable own = new ColorDrawable(0x22000000);
+        FrameLayout header = new FrameLayout(activity);
+        header.setId(R.id.player_overlay_header);
+        View close = new View(activity);
+        View title = new View(activity);
+        header.addView(close, new FrameLayout.LayoutParams(48, 48));
+        header.addView(title, new FrameLayout.LayoutParams(400, 48));
+        FrameLayout controls = new FrameLayout(activity);
+        controls.setId(R.id.playback_controls_container);
+        controls.setBackground(own);
+        page.addView(header, new FrameLayout.LayoutParams(WIDTH, 60));
+        page.addView(controls, new FrameLayout.LayoutParams(WIDTH, 90));
+        controller.onActivityResumed(activity);
+        settle();
+
+        assertTrue(close.getBackground() instanceof GlassPlate);
+        assertNull("the title is no button", title.getBackground());
+        assertTrue(controls.getBackground() instanceof GlassPlate);
+        controller.onActivityPaused(activity);
+        assertNull(close.getBackground());
+        assertSame(own, controls.getBackground());
+    }
+
+    @Test
+    public void whileMixingTheCoverReachesDownToTheControls() throws Exception {
+        controller.onActivityResumed(activity);
+        settle();
+        int y = HEIGHT * 6 / 10;
+        assertTrue("blurred and darker", Color.red(colourAt(y)) < 200);
+        mixing.setVisibility(View.VISIBLE);
+        frame();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ExpandedNowPlayingController.MIX_BLEND_MS + 200));
+        frame();
+        assertTrue("the cover itself", Color.blue(colourAt(HEIGHT / 2)) > 240);
+        controller.onActivityPaused(activity);
+    }
+
     @Test
     public void playerStaysNativeWithoutAReadableCover() {
         first.setImageDrawable(new ColorDrawable(Color.GREEN));

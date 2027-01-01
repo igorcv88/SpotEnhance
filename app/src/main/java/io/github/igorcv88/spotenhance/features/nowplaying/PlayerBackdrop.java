@@ -27,7 +27,11 @@ import android.view.animation.LinearInterpolator;
  */
 final class PlayerBackdrop extends Drawable {
     static final String LABEL = "AutoMix";
-    private static final int LABEL_MS = 450;
+    private static final int MIX_MS = 900;
+    /** Height of the cover while mixing, as a part of the screen: it reaches down to the controls. */
+    private static final float TALL = 0.78f;
+    /** Hides the corners the host has rounded. */
+    private static final float CORNERS = 1.03f;
     /** The cover starts to melt here, as a part of its height. */
     private static final float SOLID = 0.68f;
     private static final float ZOOM = 0.05f;
@@ -36,19 +40,20 @@ final class PlayerBackdrop extends Drawable {
     private static final class Layer {
         final PlayerArtwork artwork;
         final Paint cover = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        int width;
+        float width;
 
         Layer(PlayerArtwork artwork) {
             this.artwork = artwork;
         }
 
         /** The cover with its lower part fading out, in one shader instead of an offscreen layer. */
-        void prepare(int size) {
+        void prepare(float size) {
             if (width == size) return;
             width = size;
             Bitmap image = artwork.image();
             BitmapShader picture = new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            float scale = size / (float) Math.min(image.getWidth(), image.getHeight());
+            float scale = size / (float) Math.min(image.getWidth(), image.getHeight())
+                    * (artwork.rounded() ? CORNERS : 1);
             Matrix matrix = new Matrix();
             matrix.setScale(scale, scale);
             matrix.postTranslate((size - image.getWidth() * scale) / 2, (size - image.getHeight() * scale) / 2);
@@ -69,10 +74,12 @@ final class PlayerBackdrop extends Drawable {
     private Layer shown;
     private Layer incoming;
     private float progress;
-    private float labelAlpha;
+    /** 0 normally, 1 while mixing. */
+    private float mix;
+    private float labelMiddle;
     private ValueAnimator blend;
-    private ValueAnimator labelFade;
-    private boolean labelled;
+    private ValueAnimator mixFade;
+    private boolean mixing;
 
     PlayerBackdrop(float density) {
         this.density = density;
@@ -121,28 +128,47 @@ final class PlayerBackdrop extends Drawable {
         blend.start();
     }
 
-    void label(boolean visible, boolean animate) {
-        if (visible == labelled) return;
-        labelled = visible;
-        if (labelFade != null) labelFade.cancel();
-        labelFade = null;
+    /** Puts a sharper copy in the place of the cover on screen. */
+    void sharpen(PlayerArtwork better) {
+        Layer layer = new Layer(better);
+        if (incoming != null) {
+            // The running blend follows its own layer.
+            return;
+        }
+        shown = layer;
+        invalidateSelf();
+    }
+
+    /** @param middle height of the label, or 0 to place it by itself */
+    void labelAt(float middle) {
+        if (labelMiddle == middle) return;
+        labelMiddle = middle;
+        if (mix > 0) invalidateSelf();
+    }
+
+    void mixing(boolean now, boolean animate) {
+        if (now == mixing) return;
+        mixing = now;
+        if (mixFade != null) mixFade.cancel();
+        mixFade = null;
         if (!animate) {
-            labelAlpha = visible ? 1 : 0;
+            mix = now ? 1 : 0;
             invalidateSelf();
             return;
         }
-        labelFade = ValueAnimator.ofFloat(labelAlpha, visible ? 1 : 0);
-        labelFade.setDuration(LABEL_MS);
-        labelFade.addUpdateListener(frame -> {
-            labelAlpha = (float) frame.getAnimatedValue();
+        mixFade = ValueAnimator.ofFloat(mix, now ? 1 : 0);
+        mixFade.setDuration(MIX_MS);
+        mixFade.setInterpolator(new AccelerateDecelerateInterpolator());
+        mixFade.addUpdateListener(frame -> {
+            mix = (float) frame.getAnimatedValue();
             invalidateSelf();
         });
-        labelFade.start();
+        mixFade.start();
     }
 
     void stop() {
         if (blend != null) blend.cancel();
-        if (labelFade != null) labelFade.cancel();
+        if (mixFade != null) mixFade.cancel();
     }
 
     @Override
@@ -154,17 +180,17 @@ final class PlayerBackdrop extends Drawable {
         int width = bounds.width();
         int height = bounds.height();
         // In landscape the cover would push everything else away.
-        int size = height > width ? width : 0;
+        float size = height > width ? width + Math.max(0, height * TALL - width) * mix : 0;
         paint(canvas, shown, 1, 1 + ZOOM * progress, width, height, size);
         if (incoming != null) paint(canvas, incoming, progress, 1 + ZOOM * (1 - progress), width, height, size);
         float top = 132 * density;
         scrim.setShader(new LinearGradient(0, 0, 0, top, 0x73000000, 0, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, width, top, scrim);
-        if (labelAlpha > 0) drawLabel(canvas, width, size > 0 ? size * 0.9f : height * 0.5f);
+        if (mix > 0) drawLabel(canvas, width, labelMiddle > 0 ? labelMiddle : height * 0.69f);
         canvas.restoreToCount(save);
     }
 
-    private void paint(Canvas canvas, Layer layer, float alpha, float zoom, int width, int height, int size) {
+    private void paint(Canvas canvas, Layer layer, float alpha, float zoom, int width, int height, float size) {
         soft.setAlpha(Math.round(alpha * 255));
         area.set(0, 0, width, height);
         canvas.drawBitmap(layer.artwork.soft(), null, area, soft);
@@ -172,7 +198,8 @@ final class PlayerBackdrop extends Drawable {
         layer.prepare(size);
         layer.cover.setAlpha(Math.round(alpha * 255));
         int save = canvas.save();
-        canvas.scale(zoom, zoom, size / 2f, size / 2f);
+        canvas.translate((width - size) / 2, 0);
+        canvas.scale(zoom, zoom, size / 2, size / 2);
         canvas.drawRect(0, 0, size, size, layer.cover);
         canvas.restoreToCount(save);
     }
@@ -181,9 +208,9 @@ final class PlayerBackdrop extends Drawable {
         float half = text.measureText(LABEL) / 2 + 12 * density;
         float reach = 14 * density;
         area.set(width / 2f - half, middle - reach, width / 2f + half, middle + reach);
-        pill.setColor(Color.argb(Math.round(0x3D * labelAlpha), 255, 255, 255));
+        pill.setColor(Color.argb(Math.round(0x3D * mix), 255, 255, 255));
         canvas.drawRoundRect(area, reach, reach, pill);
-        text.setColor(Color.argb(Math.round(0xF0 * labelAlpha), 255, 255, 255));
+        text.setColor(Color.argb(Math.round(0xF0 * mix), 255, 255, 255));
         canvas.drawText(LABEL, width / 2f, middle - (text.ascent() + text.descent()) / 2, text);
     }
 

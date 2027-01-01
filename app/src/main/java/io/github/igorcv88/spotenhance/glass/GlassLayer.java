@@ -11,12 +11,12 @@ import android.view.View;
  */
 public final class GlassLayer {
     /** How much of a black pixel stays. */
-    public static final float DARK_ALPHA = 0.66f;
+    public static final float DARK_ALPHA = 0.40f;
 
     private GlassLayer() {}
 
     public static ColorMatrix matrix() {
-        float gain = 1.6f;
+        float gain = 1.3f;
         return new ColorMatrix(new float[]{
                 1, 0, 0, 0, 0,
                 0, 1, 0, 0, 0,

@@ -107,6 +107,8 @@ final class PlayerLink implements LiveTransitions.Player, LiveTransitions.Timer 
         if (channel == null) return;
         List<?> upcoming = (List<?>) next.invoke(state);
         Object modes = options.invoke(state);
+        LocalCovers.SHARED.want((String) uri.invoke(current));
+        if (!upcoming.isEmpty()) LocalCovers.SHARED.want((String) uri.invoke(upcoming.get(0)));
         transitions.onState(new LiveTransitions.Now((String) contextUri.invoke(state),
                 (Map<?, ?>) contextMetadata.invoke(state), describe(current),
                 upcoming.isEmpty() ? null : describe(upcoming.get(0)),

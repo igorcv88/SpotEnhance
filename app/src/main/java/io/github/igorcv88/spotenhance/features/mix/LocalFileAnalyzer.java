@@ -42,6 +42,11 @@ final class LocalFileAnalyzer {
         }
     }
 
+    /** Returns the file of a local track, or null when there is not exactly one. */
+    static LocalFileMatcher.Candidate find(Context context, String uri) {
+        return LocalFileMatcher.find(uri, files(context));
+    }
+
     /** Whether the track is a copy made by "Adjust library". */
     static boolean isCopy(Context context, String uri) {
         LocalFileMatcher.Candidate file = LocalFileMatcher.find(uri, files(context));

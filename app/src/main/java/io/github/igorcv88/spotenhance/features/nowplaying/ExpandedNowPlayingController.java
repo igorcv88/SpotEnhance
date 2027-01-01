@@ -4,25 +4,26 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.widget.ImageView;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
-import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
 import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
 import io.github.igorcv88.spotenhance.features.mix.MixSignal;
-import io.github.igorcv88.spotenhance.host.DecorationSpec;
 import io.github.igorcv88.spotenhance.host.MediaSurfacePolicy;
 import io.github.igorcv88.spotenhance.host.OriginalStateStore;
-import io.github.igorcv88.spotenhance.host.SurfaceDecorator;
 import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 
 /**
@@ -32,10 +33,13 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
  */
 public final class ExpandedNowPlayingController implements PageLifecycle.Listener {
     public static final String TARGET = "com.spotify.nowplaying.musicinstallation.NowPlayingActivity";
-    /** The header that slides over the cards below the player. The controls stay plain. */
-    static final List<DecorationSpec> CHROME = Arrays.asList(
-            new DecorationSpec("nowplaying", Arrays.asList("revised_template_sticky_header"),
-                    0f, DecorationSpec.Region.TOP, false));
+    /** Rows of controls that share one capsule of glass. */
+    private static final List<Set<String>> ROWS = List.of(Collections.singleton("playback_controls_container"),
+            Collections.singleton("revised_template_overlay_footer"));
+    /** The buttons at its ends get a round plate each. */
+    private static final Set<String> HEADER = Collections.singleton("player_overlay_header");
+    private static final float MAX_BUTTON_DP = 72f;
+    private static final Set<String> TITLE = new LinkedHashSet<>(Arrays.asList("track_info", "track_info_view"));
     private static final Set<String> PAGE = Collections.singleton("overlay_controls_layout");
     private static final Set<String> CAROUSEL = Collections.singleton("track_carousel");
     /** Spotify shows this view exactly while it mixes. */
@@ -81,7 +85,7 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
             ViewTreeObserver.OnGlobalLayoutListener {
         final View root;
         final NowPlayingImmersionController bars = new NowPlayingImmersionController();
-        final SurfaceDecorator chrome;
+        final Map<View, GlassPlate> plates = new LinkedHashMap<>();
         final OriginalStateStore store = new OriginalStateStore();
         final PlayerBackdrop backdrop;
         final ArtworkReader reader;
@@ -91,6 +95,8 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
         View carousel;
         View mixing;
         View mixAnimation;
+        View title;
+        String noted;
         boolean dirty = true;
         boolean video;
         boolean mixed;
@@ -103,7 +109,6 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
 
         Session(View root) {
             this.root = root;
-            this.chrome = new SurfaceDecorator(root, new FeatureHealth());
             this.backdrop = new PlayerBackdrop(root.getResources().getDisplayMetrics().density);
             this.reader = new ArtworkReader(root::invalidate);
         }
@@ -126,8 +131,40 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
                 else bars.enter(root);
                 return;
             }
-            if (video) chrome.release();
-            else chrome.sync(CHROME, config);
+            title = page == null ? null : ViewTreeAdapter.findFirstByEntryNames(page, TITLE);
+            findPlates();
+        }
+
+        private void findPlates() {
+            Map<View, GlassPlate> found = new LinkedHashMap<>();
+            if (page != null && config.isSurfaceEnabled("nowplaying")) {
+                for (Set<String> row : ROWS) plate(ViewTreeAdapter.findFirstByEntryNames(page, row), false, found);
+                if (ViewTreeAdapter.findFirstByEntryNames(page, HEADER) instanceof ViewGroup header) {
+                    float max = MAX_BUTTON_DP * root.getResources().getDisplayMetrics().density;
+                    for (int i = 0; i < header.getChildCount(); i++) {
+                        View child = header.getChildAt(i);
+                        if (child.getVisibility() == View.VISIBLE && child.getWidth() > 0 && child.getWidth() <= max) {
+                            plate(child, true, found);
+                        }
+                    }
+                }
+            }
+            for (View gone : plates.keySet()) if (!found.containsKey(gone)) store.restore(gone);
+            plates.clear();
+            plates.putAll(found);
+        }
+
+        private void plate(View view, boolean round, Map<View, GlassPlate> found) {
+            if (view == null) return;
+            GlassPlate known = plates.get(view);
+            found.put(view, known != null ? known : new GlassPlate(view, round));
+        }
+
+        /** One line whenever the player changes its look, so that a log explains what was on screen. */
+        private void note(String what) {
+            if (what.equals(noted)) return;
+            noted = what;
+            ModuleLog.info("Player: " + what);
         }
 
         @Override
@@ -144,7 +181,7 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
 
         private void update() {
             if (page == null || carousel == null || video) {
-                showNative();
+                showNative(video ? "video" : "page not found");
                 return;
             }
             PlayerCovers covers = PlayerCovers.find(carousel, root.getWidth());
@@ -160,12 +197,22 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
             if (current != null && !current.looksLike(backdrop.target()) && !isLeaving(current)) {
                 int duration = !animate ? 0 : mixed ? LATE_BLEND_MS : config.transitionDurationMs;
                 backdrop.show(current, duration, mixed);
+            } else if (current != null && current.original() && backdrop.target() != null
+                    && !backdrop.target().original() && current.looksLike(backdrop.target())) {
+                backdrop.sharpen(current);
             }
             if (backdrop.target() == null || isMissing(ArtworkReader.bitmapOf(covers.current()) == null && !mixed)) {
-                showNative();
+                showNative(covers.current() == null ? "no cover among " + covers.all().size()
+                        : "cover not readable: " + describe(covers.current()));
                 return;
             }
+            if (title != null) {
+                float top = ViewTreeAdapter.computeWindowRect(title).top - ViewTreeAdapter.computeWindowRect(page).top;
+                backdrop.labelAt(top > 0 ? top - 24 * root.getResources().getDisplayMetrics().density : 0);
+            }
+            note(mixed ? "mixing" : "artwork");
             store.decorate(page, backdrop);
+            plates.forEach(store::decorate);
             covers.all().forEach(this::hide);
             hide(mixing);
             hide(mixAnimation);
@@ -188,7 +235,7 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
             if (now && !mixed) leaving = backdrop.target();
             if (!now && mixed) mixEndedAt = SystemClock.uptimeMillis();
             mixed = now;
-            backdrop.label(now, animate);
+            backdrop.mixing(now, animate);
             if (now && next != null && backdrop.target() == leaving && !next.looksLike(leaving)) {
                 backdrop.show(next, animate ? MIX_BLEND_MS : 0, true);
             }
@@ -209,7 +256,12 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
             hidden.add(view);
         }
 
-        private void showNative() {
+        private String describe(ImageView cover) {
+            return cover.getDrawable() == null ? "empty" : cover.getDrawable().getClass().getName();
+        }
+
+        private void showNative(String reason) {
+            note("native, " + reason);
             for (View view : hidden) view.setTransitionAlpha(1);
             hidden.clear();
             store.restoreAll();
@@ -221,9 +273,8 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
                 tree.removeOnPreDrawListener(this);
                 tree.removeOnGlobalLayoutListener(this);
             }
-            chrome.release();
             backdrop.stop();
-            showNative();
+            showNative("closed");
             bars.restore();
         }
     }
