@@ -10,7 +10,12 @@ import java.util.function.Consumer;
 
 /** Shows how transitions reach the player in normal playback. Reads only. */
 final class PlaybackLog {
-    record Track(String uri, String uid, String provider, Map<?, ?> metadata) {}
+    record Track(String uri, String uid, String provider, Map<?, ?> metadata) {
+        /** Previews of the editor replace the queue for a moment. */
+        boolean isPreview() {
+            return provider != null && provider.startsWith(PREVIEW_PROVIDER);
+        }
+    }
 
     static final int SHOWN_TRACKS = 4;
     private static final int MAX_LINES = 60;
@@ -29,7 +34,7 @@ final class PlaybackLog {
     /** @param tracks the current track followed by the next ones */
     synchronized void onState(String contextUri, Map<?, ?> contextMetadata, String revision, int nextCount, List<Track> tracks) {
         if (remaining <= 0 || PREVIEW_CONTEXT.equals(contextUri)
-                || tracks.get(0).provider() != null && tracks.get(0).provider().startsWith(PREVIEW_PROVIDER)) return;
+                || tracks.get(0).isPreview()) return;
         List<String> lines = new ArrayList<>();
         lines.add("playing from " + contextUri + " " + mixValues(contextMetadata));
         for (Track track : tracks) {

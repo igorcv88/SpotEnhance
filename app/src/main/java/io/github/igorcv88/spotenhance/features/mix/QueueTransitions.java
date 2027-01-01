@@ -23,6 +23,7 @@ final class QueueTransitions {
     private final Consumer<String> log;
     private String lastRequest;
     private String lastNote;
+    private String current;
     private int failures;
 
     /** @param recipes gives the kept transition of a playlist item, or null */
@@ -40,7 +41,8 @@ final class QueueTransitions {
     synchronized Map<Integer, Map<Object, Object>> plan(String contextUri, Map<?, ?> contextMetadata,
             List<PlaybackLog.Track> tracks) {
         if (failures >= MAX_FAILURES || contextUri == null || !contextUri.startsWith(PLAYLIST)
-                || contextMetadata == null || !"true".equals(String.valueOf(contextMetadata.get(MIX)))) return Map.of();
+                || tracks.get(0).isPreview() || contextMetadata == null || !"true".equals(String.valueOf(contextMetadata.get(MIX)))) return Map.of();
+        reportStart(tracks.get(0));
         Map<Integer, Map<Object, Object>> changes = new TreeMap<>();
         for (int i = 0; i + 1 < tracks.size(); i++) {
             PlaybackLog.Track first = tracks.get(i);
@@ -79,6 +81,16 @@ final class QueueTransitions {
 
     synchronized void succeeded() {
         failures = 0;
+    }
+
+    /** Shows whether a kept transition reached the player together with its track. */
+    private void reportStart(PlaybackLog.Track track) {
+        if (track.uid() == null || track.uid().equals(current)) return;
+        current = track.uid();
+        Map<?, ?> metadata = track.metadata() == null ? Map.of() : track.metadata();
+        long fades = metadata.keySet().stream().filter(key -> String.valueOf(key).startsWith("audio.fade")).count();
+        log.accept("playlist now plays " + track.uid() + " kept=" + (recipes.apply(track.uid()) != null)
+                + " delivered=" + metadata.containsKey(LocalMixGate.RECIPE) + " fades=" + fades);
     }
 
     private String keptFor(PlaybackLog.Track first, PlaybackLog.Track second) {

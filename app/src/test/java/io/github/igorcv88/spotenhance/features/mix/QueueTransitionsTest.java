@@ -70,7 +70,7 @@ public final class QueueTransitionsTest {
     public void anotherFollowerDoesNotGetTheTransition() {
         kept.put("a", recipe(A, "spotify:local:::Other:10"));
         assertTrue(transitions.plan(PLAYLIST, MIX, queue()).isEmpty());
-        assertEquals(1, log.size());
+        assertEquals(2, log.size());
     }
 
     @Test
@@ -89,6 +89,25 @@ public final class QueueTransitionsTest {
         Map<Integer, Map<Object, Object>> changes = transitions.plan(PLAYLIST, MIX,
                 List.of(track(A, "a", Map.of()), track(LOCAL, "l", MARKED)));
         assertEquals(Map.of(1, Map.of("k", "v")), changes);
-        assertEquals(1, log.size());
+        assertEquals(2, log.size());
+    }
+
+    @Test
+    public void previewsKeepTheirOwnQueue() {
+        kept.put("a", recipe(A, LOCAL));
+        List<PlaybackLog.Track> tracks = new ArrayList<>(queue());
+        tracks.set(0, new PlaybackLog.Track(B, "b", "automix/preview", Map.of()));
+        assertTrue(transitions.plan(PLAYLIST, MIX, tracks).isEmpty());
+        assertTrue(log.isEmpty());
+    }
+
+    @Test
+    public void reportsOnceWhetherTheTransitionArrived() {
+        kept.put("a", recipe(A, LOCAL));
+        List<PlaybackLog.Track> tracks = List.of(track(A, "a", Map.of(LocalMixGate.RECIPE, kept.get("a"))),
+                track(LOCAL, "l", Map.of()));
+        transitions.plan(PLAYLIST, MIX, tracks);
+        transitions.plan(PLAYLIST, MIX, tracks);
+        assertEquals(List.of("playlist now plays a kept=true delivered=true fades=0"), log);
     }
 }
