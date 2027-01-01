@@ -38,7 +38,7 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
   1. **`9.1.94.1929` (`versionCode = 147600575`):**
      - Monolithic APK SHA-256: `a0a6fbe6b87249bd3de88f16b342cce233f94513d41a0f6f2a06558ba51a9304` (`152,188,835` bytes, `classes.dex`..`classes14.dex`).
   2. **`9.2.14.2576` (`versionCode = 150226544`, pulled read-only from the S25 Ultra):**
-     - `base.apk` SHA-256: `c9afd411b92e51c34d777e89d12e6c08aa05b6d72af529e5e02a3c5587f422bb` (`128,895,771` bytes, `classes.dex`..`classes15.dex`).
+     - `base.apk` SHA-256: `c9afd411b92e51c34d777e89d12e6c08aa05b6d72af529e5e02a3c5587f422bb` (`102,086,568` bytes, `classes.dex`..`classes15.dex`).
      - Split APKs: `split_config.arm64_v8a.apk` (`2eb06b21521a...`), `split_config.en.apk` (`92b750a88ba5...`), `split_config.xxhdpi.apk` (`d8ef2d3217c4...`).
 - **Offline Profile Verifier:** `python tools/extract_spotify_profile.py <apk>` deterministically validates all profile method/field descriptors against raw DEX tables without runtime DexKit overhead.
 
@@ -94,6 +94,16 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
   3. Each `GlassSurface` owns an isolated `LensShader` (`RuntimeShader`) + `blurNode` + `clipNode`, rebuilding chained `RenderEffect` **only** when `LensShader.updateUniforms(...)` reports a uniform/fingerprint change (zero shader compilation during scroll).
   4. Whenever `Canvas.isHardwareAccelerated()` is `false` (e.g., Robolectric tests or software fallback) or `MediaSurfacePolicy` detects `ACTIVE_VIDEO_SURFACE` (`SurfaceView`/`TextureView`), fall back cleanly without crashing or hallucinating hidden video pixels.
 
+### 3.5 PR X0 Static Findings (Preview for `pr-x0` Branch)
+- Bytecode & protobuf inspection of `9.1.94.1929` and `9.2.14.2576` confirms **why `spotify:local` files are non-mixable in official Mix**:
+  1. `OpenedAudioFiles.toSpotifyLocalUri(LocalFile)` (`classes2.dex`) encodes local files strictly as `spotify:local:<artist>:<album>:<title>:<durationSec>` (no base62 catalog ID). Even `9.2.x`'s newer `STS` import flow (`spotify:internal:local_files_import` / `spotify.local_files_esperanto.proto.LocalFiles` in `Lp/c6a1;` / `Lp/ygj1;`, gated by `LocalFilesProperties` RemoteConfig) produces local items without backend audio analysis.
+  2. Playlist item Mix eligibility (`Lp/dlj0;` in `9.1.94` / `Lp/urp0;` in `9.2.14`) requires playlist format-list attribute `"mix"` (`"mix-type" != "only-auto"`), item signal `"set-transition"`, and item attribute `"not-mixable" != "true"` (with `"not-mixable.reason"` mapped to enum `Lp/ftn0;` / `Lp/fju0;`).
+  3. Official Mix editor & playback depend on three catalog-coupled native/backend subsystems:
+     - **Extended Metadata traits:** `MixabilityTrait`, `Mixability`, `ThreeBandWaveforms` (`lows_`, `mids_`, `highs_`), `TrackSections`, `Cuepoints` (missing waveforms trigger `mixing_edit_page_missing_waveform_data_warning`).
+     - **Native C++ Esperanto Automix engine** in `liborbit-jni-spotify.so` (`spotify.automix.esperanto.proto.Automix`, `GetComputedTransitionsRequest` with `EsAutomix$TrackPair`).
+     - **Server Playlist Lens storage:** `mix-list-lens/api/v0/store-transition` (`StoreTransitionRequest` + `HarmonizeSaveRequestBody` with server `etag_`).
+  4. **Architectural Verdict for X0:** No legitimate supported host contract exists to feed local SAF audio + local analysis into official Spotify Mix while preserving `spotify:local` identity. Therefore X1/X2 must pursue an independent **`LocalMixLab`** rather than spoofing catalog eligibility inside Spotify.
+
 ### 3.6 PR B Consolidation Findings (review before PR D)
 - **`MainLayoutContentContainerView` is not the mini-player.** `res/layout/large_main.xml` and `horizontal_main.xml` use that class for `navigation_bar`, banner, agent and now-playing containers. Surfaces are identified by resource id only.
 - **Hooks only observe.** `mini.backgroundSet` and `navigation.bottomColor` report the view; `VisualHost` routes it to the controller of the Activity window that owns it. One view has one `GlassSurface` and one `OriginalStateStore`.
@@ -118,15 +128,10 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
 - Sheets use a frosted drawable, not the AGSL renderer: no backdrop recording, no GPU offscreen cost, and Dialog windows cannot sample the window below them anyway. Dialog depth comes from `FLAG_BLUR_BEHIND`.
 - Material's `design_bottom_sheet` usually carries a `MaterialShapeDrawable`, whose colour is not read; it stays native and its content root is styled when it has a known id and a solid colour.
 
-### 3.5 PR X0 Static Findings (Preview for `pr-x0` Branch)
-- Bytecode & protobuf inspection of `9.1.94.1929` and `9.2.14.2576` confirms **why `spotify:local` files are non-mixable in official Mix**:
-  1. `OpenedAudioFiles.toSpotifyLocalUri(LocalFile)` (`classes2.dex`) encodes local files strictly as `spotify:local:<artist>:<album>:<title>:<durationSec>` (no base62 catalog ID). Even `9.2.x`'s newer `STS` import flow (`spotify:internal:local_files_import` / `spotify.local_files_esperanto.proto.LocalFiles` in `Lp/c6a1;` / `Lp/ygj1;`, gated by `LocalFilesProperties` RemoteConfig) produces local items without backend audio analysis.
-  2. Playlist item Mix eligibility (`Lp/dlj0;` in `9.1.94` / `Lp/urp0;` in `9.2.14`) requires playlist format-list attribute `"mix"` (`"mix-type" != "only-auto"`), item signal `"set-transition"`, and item attribute `"not-mixable" != "true"` (with `"not-mixable.reason"` mapped to enum `Lp/ftn0;` / `Lp/fju0;`).
-  3. Official Mix editor & playback depend on three catalog-coupled native/backend subsystems:
-     - **Extended Metadata traits:** `MixabilityTrait`, `Mixability`, `ThreeBandWaveforms` (`lows_`, `mids_`, `highs_`), `TrackSections`, `Cuepoints` (missing waveforms trigger `mixing_edit_page_missing_waveform_data_warning`).
-     - **Native C++ Esperanto Automix engine** in `liborbit-jni-spotify.so` (`spotify.automix.esperanto.proto.Automix`, `GetComputedTransitionsRequest` with `EsAutomix$TrackPair`).
-     - **Server Playlist Lens storage:** `mix-list-lens/api/v0/store-transition` (`StoreTransitionRequest` + `HarmonizeSaveRequestBody` with server `etag_`).
-  4. **Architectural Verdict for X0:** No legitimate supported host contract exists to feed local SAF audio + local analysis into official Spotify Mix while preserving `spotify:local` identity. Therefore X1/X2 must pursue an independent **`LocalMixLab`** rather than spoofing catalog eligibility inside Spotify.
+### 3.10 PR F: validation on the S25 Ultra
+- See `docs/VALIDATION.md` for what was measured and what is still open, and `docs/HANDOFF_X1_X3.md` for the experimental track.
+- The reference phone has no root and no hooking framework, and runs the stock Play Store Spotify, so the module cannot currently be loaded there.
+- The resolver gates on version name and code. The pinned base APK SHA-256 prefix is recorded but not enforced at startup.
 
 ---
 
@@ -139,4 +144,10 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
 # Offline DEX verification against both Spotify APKs
 python tools\extract_spotify_profile.py "C:\path\to\Spotify_9.1.94.1929.apk"
 python tools\extract_spotify_profile.py "C:\path\to\Spotify_9.2.14.2576_base.apk"
+```
+
+```bash
+tools/lens_probe/run.sh                     # shader compile and frame times on an attached device
+python tools/check_profile_targets.py <base.apk> app/src/main/java/io/github/igorcv88/spotenhance/compat/Profile_9_2_14_2576.java
+cd tools/perf && python test_analyze_overrun.py
 ```

@@ -13,7 +13,7 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 | **PR C** | `pr-c` -> `pr-b` | Expanded `NowPlayingActivity`, `WindowInsets` immersion (public APIs), read-only `VisualTrackState` + `TransitionEpoch` dedup, bounded `ArtworkPalette` (zero network), `VisualTransitionController` (`180–320 ms`, respects animators disabled, video/Canvas bypass) | **Implemented locally** | TDD unit tests (`A->B->C` fast skip cancel, `B->A` return, image error, animators off, video active bypass, immersion flag restore) + lint + APK build |
 | **PR D** | `pr-d` -> `pr-c` | Home, mixes, playlists, albums, and Search sticky appbars/chrome; RecyclerView/Compose recycling identity guards; selective depth budget (no per-card offscreen capture) | **Implemented; device check pending** | Fast scroll, tab switch, long lists, sticky headers, zero recycled-item state leak |
 | **PR E** | `pr-e` -> `pr-d` | Bottom sheets, context menus, decorative queue chrome, and native lyrics surface styling (existing Spotify lyrics only; zero external lyrics/unlocks) | **Implemented; device check pending** | Drag/dismiss, IME, hit-testing, TalkBack contrast, clean 100% restore |
-| **PR F** | `pr-f` -> `pr-e` | S25 Ultra physical Perfetto validation (`120 Hz` p95/p99 frame budget), negative-profile tests, regression matrix, explicit user sign-off before any release | **BACKLOG (Future Wave)** | 5x Perfetto runs on `SM-S938B` (`p95 overrun <= baseline + 0.5 ms`), zero playback/account regressions |
+| **PR F** | `pr-f` -> `pr-e` | S25 Ultra physical Perfetto validation (`120 Hz` p95/p99 frame budget), negative-profile tests, regression matrix, explicit user sign-off before any release | **Partly done; module never loaded on a device** | 5x Perfetto runs on `SM-S938B` (`p95 overrun <= baseline + 0.5 ms`), zero playback/account regressions |
 | **PR X0** | `pr-x0` -> `main` | Read-only static/contract investigation of `spotify:local` & `9.2.x` `STS` local import vs official Mix (`playlistmixing`/`automix`), 5-case matrix, synthetic WAV fixtures, integration verdict (zero mutable hooks) | **Implemented locally** | Reproducible report (`docs/x0/X0_LOCAL_MIX_INVESTIGATION.md`) + deterministic synthetic audio fixture tests (`python -m unittest`) |
 | **PR X1** | `pr-x1` -> `pr-x0` | Standalone `LocalAudioSource` (SAF) + `LocalAudioAnalyzer` (async off-main-thread BPM, beatgrid, key, reduced waveform, hash cache, manual override) | **BACKLOG (Future Wave)** | Zero network, zero catalog audio access, bounded memory, deterministic fixture accuracy |
 | **PR X2** | `pr-x2` -> `pr-x1` | Independent `LocalMixLab` prototype (since X0 proves official Mix requires backend traits + native `EsAutomix` + server `mix-list-lens`) with audible editable transitions across user-authorized SAF files | **BACKLOG (Future Wave)** | Audible editable local transition, plan persistence/resume, zero catalog spoofing |
@@ -72,8 +72,15 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] Tests: clicks, content description, padding, outline, restore, dismiss, list rows, kill switches. `OriginalStateStore` no longer lets a restored drawable override host padding.
 - [ ] Device check: drag, swipe dismiss, IME in sheets, TalkBack order, contrast, and which menus are Views rather than Compose (Compose and `PopupWindow` menus stay native).
 
+### PR F — Validation
+- [x] Profile, hook targets and resource ids checked against the APK installed on the S25 Ultra.
+- [x] AGSL compile and off-screen lens timing on its GPU (`tools/lens_probe`).
+- [x] Negative version tests, Perfetto config, collection script and overrun analyzer (`tools/perf`), regression matrix (`docs/VALIDATION.md`).
+- [ ] Load the module (no root or framework on the phone), walk the matrix, five baseline and five module runs, idle-recording check, memory and thermal.
+- [ ] Owner sign-off before any release.
+
 ## Local validation
 
-B and C pass debug unit tests, lint and both assemblies. The shipped AGSL compiles under Robolectric SDK 35; shader pixels, host restoration, and hook behaviour still require a device. Now Playing ids were read from the `9.1.94.1929` resources; no `9.2.14.2576` APK was available, so those surfaces no-op there if the ids differ. Immersion hides only the status bar.
+B and C pass debug unit tests, lint and both assemblies. The shipped AGSL compiles under Robolectric SDK 35; host restoration and hook behaviour still require a loaded module; the shader was since verified on the device (see PR F). Now Playing ids were read from the `9.1.94.1929` resources; no `9.2.14.2576` APK was available, so those surfaces no-op there if the ids differ. Immersion hides only the status bar.
 
 X0 lives on pr-x0, independently based on main. Its fixture test passed. The five playback scenarios are predictions awaiting device checks.

@@ -60,6 +60,18 @@ public final class TargetResolverAndProfileTest {
     }
 
     @Test
+    public void failsClosedOnBuildsNextToTheSupportedOnes() {
+        for (long code : new long[] {147600574L, 147600576L, 150226543L, 150226545L}) {
+            String name = code < 150000000L ? "9.1.94.1929" : "9.2.14.2576";
+            assertFalse(name + "/" + code, TargetResolver.resolve(name, code).isSupported());
+        }
+        for (String name : new String[] {
+                "", "9.1.94", "9.1.94.1928", "9.2.14.2577", "9.2.14.2576-beta", " 9.2.14.2576x"}) {
+            assertFalse(name, TargetResolver.resolve(name, 150226544L).isSupported());
+        }
+    }
+
+    @Test
     public void visualTargetParsesAndResolvesMethodsConstructorsAndFieldsExact() throws Exception {
         ClassLoader cl = SampleHostView.class.getClassLoader();
         String ownerDesc = "L" + SampleHostView.class.getName().replace('.', '/') + ";";
