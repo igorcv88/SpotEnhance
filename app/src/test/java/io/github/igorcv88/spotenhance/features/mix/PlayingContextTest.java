@@ -22,19 +22,18 @@ public final class PlayingContextTest {
 
     @Test
     public void restoresThePlaylistOrder() {
-        // Repeating: what was played comes again after the end.
-        assertEquals(tracks("a", "b", "c"),
-                PlayingContext.order(track("b", "context"), tracks("c", "a", "b"), tracks("a"), 1, 3));
-        // Not repeating: earlier tracks are only in the history.
         assertEquals(tracks("a", "b", "c", "d"),
-                PlayingContext.order(track("c", "context"), tracks("d"), tracks("a", "b"), 2, 4));
+                PlayingContext.order(track("c", "context"), tracks("d"), tracks("a", "b"), 4));
+        // Repeating: what was played comes again after the end, so only the circle is known.
+        assertEquals(tracks("b", "c", "a"),
+                PlayingContext.order(track("b", "context"), tracks("c", "a", "b"), tracks("c", "a"), 3));
     }
 
     @Test
     public void anIncompleteOrForeignListIsNotUsed() {
-        assertNull(PlayingContext.order(track("b", "context"), tracks("c"), tracks(), 1, 3));
-        assertNull(PlayingContext.order(track("a", "context"), tracks("b"), tracks(), -1, 2));
-        assertNull(PlayingContext.order(track("a", "context"), List.of(track("q", "queue")), tracks(), 0, 2));
+        assertNull(PlayingContext.order(track("b", "context"), tracks("c"), tracks(), 3));
+        assertNull(PlayingContext.order(track("b", "context"), tracks("c"), tracks("x", "y"), 3));
+        assertNull(PlayingContext.order(track("a", "context"), List.of(track("q", "queue")), tracks(), 2));
     }
 
     @Test

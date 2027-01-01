@@ -2,7 +2,6 @@ package io.github.igorcv88.spotenhance.features.mix;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,25 +18,28 @@ final class PlayingContext {
 
     /**
      * Returns the tracks in playlist order, or null when they are not all known. An update replaces the whole
-     * list, so a missing track would be lost for this playback.
+     * list, so a missing track would be lost for this playback. While the playlist repeats, the next tracks
+     * already hold all others; the list then starts with the current track, which is the same circle.
      *
-     * @param position the place of the current track in the playlist
      * @param total the number of tracks in the playlist
      */
     static List<PlaybackLog.Track> order(PlaybackLog.Track current, List<PlaybackLog.Track> next,
-            List<PlaybackLog.Track> previous, int position, int total) {
-        List<PlaybackLog.Track> fromCurrent = new ArrayList<>();
+            List<PlaybackLog.Track> previous, int total) {
         Set<String> seen = new HashSet<>();
-        List<PlaybackLog.Track> all = new ArrayList<>(List.of(current));
-        all.addAll(next);
-        all.addAll(previous);
-        for (PlaybackLog.Track track : all) {
-            if (!CONTEXT.equals(track.provider()) || track.uid() == null || track.uid().isEmpty()) return null;
-            if (seen.add(track.uid())) fromCurrent.add(track);
+        List<PlaybackLog.Track> fromCurrent = new ArrayList<>();
+        if (!add(fromCurrent, seen, List.of(current)) || !add(fromCurrent, seen, next)) return null;
+        List<PlaybackLog.Track> tracks = new ArrayList<>();
+        if (!add(tracks, seen, previous)) return null;
+        tracks.addAll(fromCurrent);
+        return tracks.size() == total ? tracks : null;
+    }
+
+    private static boolean add(List<PlaybackLog.Track> target, Set<String> seen, List<PlaybackLog.Track> tracks) {
+        for (PlaybackLog.Track track : tracks) {
+            if (!CONTEXT.equals(track.provider()) || track.uid() == null || track.uid().isEmpty()) return false;
+            if (seen.add(track.uid())) target.add(track);
         }
-        if (fromCurrent.size() != total || position < 0 || position >= total) return null;
-        Collections.rotate(fromCurrent, position);
-        return fromCurrent;
+        return true;
     }
 
     /** Encodes an {@code UpdateContextRequest} with new metadata for the tracks at the given places. */

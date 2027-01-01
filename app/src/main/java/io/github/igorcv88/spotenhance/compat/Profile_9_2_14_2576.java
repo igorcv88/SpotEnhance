@@ -110,8 +110,6 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putMethod(m, "mix.sessionId", "Lcom/spotify/player/model/PlayerState;->sessionId()Ljava/lang/String;");
         putMethod(m, "mix.playerOptions", "Lcom/spotify/player/model/PlayerState;->options()Lcom/spotify/player/model/PlayerOptions;");
         putMethod(m, "mix.shuffling", "Lcom/spotify/player/model/PlayerOptions;->shufflingContext()Z");
-        putMethod(m, "mix.contextIndex", "Lcom/spotify/player/model/PlayerState;->index()Lp/uyw0;");
-        putMethod(m, "mix.indexTrack", "Lcom/spotify/player/model/ContextIndex;->track()J");
         putMethod(m, "mix.callSingle",
                 "Lcom/spotify/esperanto/esperanto/Transport;->callSingle(Ljava/lang/String;Ljava/lang/String;[B)Lio/reactivex/rxjava3/core/Single;");
         putMethod(m, "mix.openStream",

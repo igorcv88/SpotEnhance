@@ -38,10 +38,6 @@ final class ContextUpdater {
     private final Method session;
     private final Method options;
     private final Method shuffling;
-    private final Method index;
-    private final Method present;
-    private final Method value;
-    private final Method indexTrack;
     private final Method call;
     private final Method subscribe;
     private final Class<?> consumer;
@@ -68,10 +64,6 @@ final class ContextUpdater {
         session = method(profile, "mix.sessionId", loader);
         options = method(profile, "mix.playerOptions", loader);
         shuffling = method(profile, "mix.shuffling", loader);
-        index = method(profile, "mix.contextIndex", loader);
-        present = method(profile, "artwork.trackPresent", loader);
-        value = method(profile, "artwork.trackValue", loader);
-        indexTrack = method(profile, "mix.indexTrack", loader);
         call = method(profile, "mix.callSingle", loader);
         subscribe = method(profile, "mix.subscribeSingle", loader);
         consumer = subscribe.getParameterTypes()[0];
@@ -114,15 +106,12 @@ final class ContextUpdater {
             transitions.note("shuffle is on: transitions are not delivered");
             return;
         }
-        Object place = index.invoke(state);
-        int position = Boolean.TRUE.equals(present.invoke(place))
-                ? (int) (long) (Long) indexTrack.invoke(value.invoke(place)) : -1;
         int total = number(about.get(TRACKS)) + number(about.get(EPISODES));
         List<PlaybackLog.Track> following = describeAll((List<?>) next.invoke(state));
         List<PlaybackLog.Track> played = describeAll((List<?>) previous.invoke(state));
-        List<PlaybackLog.Track> tracks = PlayingContext.order(now, following, played, position, total);
+        List<PlaybackLog.Track> tracks = PlayingContext.order(now, following, played, total);
         if (tracks == null) {
-            transitions.note("playlist not fully known: place=" + position + " total=" + total + " next="
+            transitions.note("playlist not fully known: total=" + total + " next="
                     + following.size() + " previous=" + played.size());
             return;
         }
@@ -131,13 +120,12 @@ final class ContextUpdater {
         String sessionId = (String) session.invoke(state);
         byte[] request = PlayingContext.update(sessionId, playing, (String) contextUrl.invoke(state), about, tracks, changes);
         // States are built on Spotify's own threads, which must not wait for a command.
-        executor.execute(() -> send(request, changes, position, total));
+        executor.execute(() -> send(request, changes, total));
     }
 
-    private void send(byte[] request, Map<Integer, Map<Object, Object>> changes, int position, int total) {
+    private void send(byte[] request, Map<Integer, Map<Object, Object>> changes, int total) {
         try {
-            ModuleLog.info("Mix probe: playlist update sent, tracks=" + changes.keySet() + " of " + total
-                    + " playing=" + position);
+            ModuleLog.info("Mix probe: playlist update sent, tracks=" + changes.keySet() + " of " + total);
             subscribe.invoke(call.invoke(channel, SERVICE, COMMAND, request), consumer(this::onResult),
                     consumer(this::onFailure));
         } catch (Throwable failure) {
