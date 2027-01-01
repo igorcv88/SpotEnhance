@@ -1,6 +1,7 @@
 package io.github.igorcv88.spotenhance.glass;
 
 import android.animation.ValueAnimator;
+import android.graphics.BlendMode;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.RenderEffect;
@@ -27,43 +28,79 @@ public final class PageBlur {
     private final Set<Object> owners = Collections.newSetFromMap(new IdentityHashMap<>());
     private ValueAnimator fade;
     private float shown;
+    private final java.util.List<Object> sheets = new java.util.ArrayList<>();
     private Object lensOwner;
     private RuntimeShader lens;
     private boolean unsupported;
-    private int left, top, width;
+    private int left, top, width, height;
+    private RenderEffect original;
     private final int[] origin = new int[2];
     private final int[] panel = new int[2];
 
-    // The bottom edge is outside the viewport, as on a bottom-anchored MIUIX sheet.
-    // Sample only the page underneath. Text and controls never pass through this shader.
+    // This branch only contributes pixels inside the moving panel. The other
+    // branch is the unfiltered page, including the cutouts at both top corners.
     private static final String REFRACTION = """
             uniform shader scene;
             uniform float4 box;
+            uniform float panelHeight;
             half4 main(float2 p) {
                 float d = box.w;
+                float2 v = p - box.xy;
+                if (v.y < 0.0 || v.y >= panelHeight || abs(v.x) > box.z) return half4(0.0);
                 float r = min(28.0*d, box.z);
-                float2 local = p - box.xy;
-                float2 q = float2(abs(local.x) - box.z + r, r - local.y);
-                float2 edge = max(q, float2(0.0));
-                float depth = r - length(edge) - min(max(q.x,q.y), 0.0);
-                if (depth <= 0.0 || depth >= 20.0*d) return scene.eval(p);
-                float2 n = float2(sign(local.x), -1.0)*edge/max(length(edge), 0.001);
-                float t = depth/(20.0*d);
-                float bend = (1.0-smoothstep(0.0, 1.0, t))*smoothstep(0.0, 0.07, t);
-                half4 c = scene.eval(p - n*(21.0*d*bend));
-                half shine = half((1.0-smoothstep(0.0, 1.4*d, depth))*(0.18-0.12*n.y));
-                return half4(mix(c.rgb, half3(c.a), shine), c.a);
+                float2 q = float2(abs(v.x) - box.z + r, r - v.y);
+                float depth = r - length(max(q, float2(0.0))) - min(max(q.x,q.y), 0.0);
+                if (depth <= 0.0) return half4(0.0);
+
+                // Continuous cylindrical bend across the body, with a deeper meniscus
+                // at the top and sides. Independent axes avoid a seam on the diagonals.
+                float u = v.x / box.z;
+                float t = v.y / panelHeight;
+                float side = 1.0 - smoothstep(0.0, 72.0*d, box.z - abs(v.x));
+                float lip = 1.0 - smoothstep(0.0, 92.0*d, v.y);
+                float2 offset = float2(-u*(0.085*box.z + 28.0*d*side),
+                        d*(32.0*lip + 12.0*(1.0-u*u)) + (0.5-t)*min(panelHeight*0.09, 46.0*d));
+                half4 c = scene.eval(p + offset);
+                half shine = half(0.34*(1.0-smoothstep(0.0, 1.6*d, depth)));
+                return half4(mix(c.rgb, half3(c.a), shine), c.a) * half(smoothstep(0.0, 1.0, depth));
             }
             """;
+
+    /** Sheet motion supplies its own transition. Never fade a full-screen blur on dismissal. */
+    public static void setSheet(View page, Object owner, boolean enabled) {
+        if (page == null) return;
+        PageBlur state = PAGES.get(page);
+        if (state == null) {
+            if (!enabled) return;
+            state = new PageBlur();
+            PAGES.put(page, state);
+        }
+        if (enabled) {
+            if (!state.owners.add(owner)) return;
+            if (state.fade != null) state.fade.cancel();
+            state.shown = 1;
+            state.sheets.add(owner);
+            state.lensOwner = owner;
+            state.width = 0;
+            page.setRenderEffect(null);
+        } else if (state.owners.remove(owner)) {
+            state.sheets.removeIf(item -> item == owner);
+            if (state.lensOwner != owner) return;
+            int last = state.sheets.size() - 1;
+            state.lensOwner = last < 0 ? null : state.sheets.get(last);
+            state.width = 0;
+            state.show(page, state.owners.isEmpty() ? 0 : 1);
+        }
+    }
 
     /** Track the actual sheet, including drag reversals and windows with different origins. */
     public static void follow(View page, Object owner, View sheet) {
         PageBlur state = PAGES.get(page);
-        if (state == null || !state.owners.contains(owner) || state.unsupported) return;
-        if (sheet == null || sheet.getWidth() <= 0) {
-            if (state.lensOwner == owner) {
-                state.lensOwner = null;
-                state.show(page, state.shown);
+        if (state == null || state.lensOwner != owner || state.unsupported) return;
+        if (sheet == null || sheet.getWidth() <= 0 || sheet.getHeight() <= 0) {
+            if (state.width > 0) {
+                state.width = 0;
+                page.setRenderEffect(null);
             }
             return;
         }
@@ -71,12 +108,12 @@ public final class PageBlur {
         sheet.getLocationOnScreen(state.panel);
         int x = state.panel[0] - state.origin[0];
         int y = state.panel[1] - state.origin[1];
-        if (state.lensOwner == owner && state.left == x && state.top == y
-                && state.width == sheet.getWidth()) return;
+        if (state.left == x && state.top == y
+                && state.width == sheet.getWidth() && state.height == sheet.getHeight()) return;
         state.left = x;
         state.top = y;
         state.width = sheet.getWidth();
-        state.lensOwner = owner;
+        state.height = sheet.getHeight();
         state.show(page, state.shown);
     }
 
@@ -93,10 +130,7 @@ public final class PageBlur {
         }
         boolean before = !state.owners.isEmpty();
         if (blurred) state.owners.add(owner);
-        else if (state.owners.remove(owner) && state.lensOwner == owner) {
-            state.lensOwner = null;
-            if (!state.owners.isEmpty()) state.show(page, state.shown);
-        }
+        else state.owners.remove(owner);
         boolean now = !state.owners.isEmpty();
         if (now != before) state.fadeTo(page, now ? 1 : 0);
     }
@@ -121,22 +155,27 @@ public final class PageBlur {
     private void show(View page, float part) {
         shown = part;
         float density = page.getResources().getDisplayMetrics().density;
-        RenderEffect base = effect(part * (lensOwner == null ? RADIUS_DP : 13f) * density);
-        if (lensOwner != null && !unsupported) {
-            try {
-                if (lens == null) lens = new RuntimeShader(REFRACTION);
-                lens.setFloatUniform("box", left + width / 2f, top, width / 2f, density);
-                RenderEffect glass = RenderEffect.createRuntimeShaderEffect(lens, "scene");
-                page.setRenderEffect(base == null ? glass : RenderEffect.createChainEffect(glass, base));
-                return;
-            } catch (RuntimeException unavailable) {
-                io.github.igorcv88.spotenhance.bootstrap.ModuleLog.error("Sheet lens unavailable", unavailable);
-                unsupported = true;
-                lensOwner = null;
-                base = effect(part * RADIUS_DP * density);
-            }
+        if (lensOwner == null) {
+            page.setRenderEffect(effect(part * RADIUS_DP * density));
+            return;
         }
-        page.setRenderEffect(base);
+        if (unsupported || width <= 0 || height <= 0) {
+            page.setRenderEffect(null);
+            return;
+        }
+        try {
+            if (lens == null) lens = new RuntimeShader(REFRACTION);
+            if (original == null) original = RenderEffect.createOffsetEffect(0, 0);
+            lens.setFloatUniform("box", left + width / 2f, top, width / 2f, density);
+            lens.setFloatUniform("panelHeight", height);
+            RenderEffect glass = RenderEffect.createRuntimeShaderEffect(lens, "scene");
+            RenderEffect filtered = RenderEffect.createChainEffect(glass, effect(Math.max(1f, 10f * density)));
+            page.setRenderEffect(RenderEffect.createBlendModeEffect(original, filtered, BlendMode.SRC_OVER));
+        } catch (RuntimeException unavailable) {
+            io.github.igorcv88.spotenhance.bootstrap.ModuleLog.error("Sheet lens unavailable", unavailable);
+            unsupported = true;
+            page.setRenderEffect(null);
+        }
     }
 
     public static RenderEffect effect(float radiusPx) {

@@ -270,7 +270,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 if (shape == Shape.SHEET && !dialog) addPagesBelow(view, under);
             });
             for (View page : new ArrayList<>(pages)) {
-                if (!under.contains(page)) PageBlur.set(page, this, false);
+                if (!under.contains(page)) PageBlur.setSheet(page, this, false);
             }
             pages.clear();
             pages.addAll(under);
@@ -354,7 +354,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
 
         /** Repeating it changes nothing. */
         private void blurPages(boolean enable) {
-            for (View page : pages) PageBlur.set(page, this, enable);
+            for (View page : pages) PageBlur.setSheet(page, this, enable);
         }
 
         /** Full-screen views painted before the sheet in the same window. */
@@ -453,18 +453,20 @@ public final class SheetChrome implements PageLifecycle.Listener {
             if (enable == blurred) return;
             WindowManager.LayoutParams attributes = window.getAttributes();
             View page = behind.get();
-            PageBlur.set(page, this, enable);
+            PageBlur.setSheet(page, this, enable);
             if (enable) {
                 savedDim = attributes.dimAmount;
                 attributes.dimAmount = Math.min(savedDim, GLASS_DIM);
                 hadBlurFlag = (attributes.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
                 savedBlurRadius = attributes.getBlurBehindRadius();
-                if (page == null) attributes.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                if (page != null) attributes.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                else attributes.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
                 if (page == null) attributes.setBlurBehindRadius(
                         Math.round(BLUR_RADIUS_DP * context.getResources().getDisplayMetrics().density));
             } else {
                 attributes.dimAmount = savedDim;
-                if (!hadBlurFlag) attributes.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                if (hadBlurFlag) attributes.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                else attributes.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
                 attributes.setBlurBehindRadius(savedBlurRadius);
             }
             blurred = enable;

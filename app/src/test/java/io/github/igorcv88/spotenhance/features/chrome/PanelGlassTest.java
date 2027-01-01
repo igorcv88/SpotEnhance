@@ -68,6 +68,10 @@ public final class PanelGlassTest {
         Drawable grey = new ColorDrawable(0xFF1F1F1F);
         FrameLayout panel = new FrameLayout(activity);
         panel.setBackground(black);
+        panel.setOutlineAmbientShadowColor(0xFF123456);
+        panel.setOutlineSpotShadowColor(0xFF654321);
+        int ambient = panel.getOutlineAmbientShadowColor();
+        int spot = panel.getOutlineSpotShadowColor();
         FrameLayout inner = new FrameLayout(activity);
         inner.setBackground(grey);
         View compose = new View(activity);
@@ -92,7 +96,9 @@ public final class PanelGlassTest {
         page.offsetLeftAndRight(-50);
         panel.offsetLeftAndRight(230);
         chrome.frame();
-        assertTrue(Color.alpha(((ColorDrawable) panel.getBackground()).getColor()) < 128);
+        assertEquals(0, Color.alpha(((ColorDrawable) panel.getBackground()).getColor()));
+        assertEquals(0, panel.getOutlineAmbientShadowColor());
+        assertEquals(0, panel.getOutlineSpotShadowColor());
         assertNull(inner.getBackground());
         assertTrue(Color.alpha(host.scrim) < 128);
         assertEquals(View.LAYER_TYPE_HARDWARE, compose.getLayerType());
@@ -108,6 +114,8 @@ public final class PanelGlassTest {
         assertEquals(0f, page.getX(), 0f);
         chrome.release();
         assertSame(hostBackground, host.getBackground());
+        assertEquals(ambient, panel.getOutlineAmbientShadowColor());
+        assertEquals(spot, panel.getOutlineSpotShadowColor());
         assertSame(black, panel.getBackground());
         assertSame(grey, inner.getBackground());
         assertEquals(0xB3000000, host.scrim);
@@ -155,6 +163,30 @@ public final class PanelGlassTest {
 
     private void idle() {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void waitingForPanelBoundsAndDismissingNeverBlurTheWholePage() {
+        int[] filters = {0};
+        View below = new View(activity) {
+            @Override public void setRenderEffect(android.graphics.RenderEffect effect) {
+                if (effect != null) filters[0]++;
+                super.setRenderEffect(effect);
+            }
+        };
+        host.addView(below);
+        layout();
+        Object first = new Object();
+        Object second = new Object();
+        PageBlur.setSheet(below, first, true);
+        PageBlur.follow(below, first, null);
+        PageBlur.setSheet(below, second, true);
+        PageBlur.setSheet(below, second, false);
+        assertTrue(PageBlur.isBlurred(below));
+        PageBlur.setSheet(below, first, false);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+        assertFalse(PageBlur.isBlurred(below));
+        assertEquals(0, filters[0]);
     }
 
     @Test

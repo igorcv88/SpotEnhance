@@ -74,7 +74,24 @@ public final class DrawerChrome {
     }
     /** The host paints the panel black, which also keeps it from drawing the page behind it. */
     private final Map<View, Drawable> painted = new LinkedHashMap<>();
-    private static final int PANEL = 0x40101014;
+    private int ambient, spot;
+    private int inkWidth;
+    private boolean inkRtl;
+    private RuntimeShader ink;
+    private boolean noInk;
+    // Only the dark Compose background tapers off; preserve bright glyphs and avatars.
+    private static final String INK = """
+            uniform shader menu;
+            uniform float2 edgeFade;
+            half4 main(float2 p) {
+                half4 c = menu.eval(p);
+                float distanceIn = (p.x - edgeFade.x) * edgeFade.y;
+                half bright = max(c.r, max(c.g, c.b));
+                half keep = smoothstep(half(0.10), half(0.34), bright);
+                half fade = half(smoothstep(0.0, 1.0, distanceIn));
+                return c * mix(fade, half(1.0), keep);
+            }
+            """;
     private static final int SCRIM = 0x26000000;
     private static final int HOST_SCRIM = 0xB3000000;
     private View drawer;
@@ -161,8 +178,9 @@ public final class DrawerChrome {
     }
 
     private void show(int next, int boundary, boolean rtl) {
+        if (next != 0 && step != 0) softenInk(rtl);
         if (next == step && (next == 0 || (boundary == edge && right == rtl))) return;
-        if (step == 0) makeClear();
+        if (step == 0) makeClear(rtl);
         step = next;
         edge = boundary;
         right = rtl;
@@ -193,19 +211,46 @@ public final class DrawerChrome {
         page.setRenderEffect(base);
     }
 
-    private void makeClear() {
+    private void softenInk(boolean rtl) {
+        int width = drawer.getWidth();
+        if (noInk || width <= 0 || (inkWidth == width && inkRtl == rtl)) return;
+        float fade = Math.min(width * .3f, 60f * drawer.getResources().getDisplayMetrics().density);
+        try {
+            if (ink == null) ink = new RuntimeShader(INK);
+            ink.setFloatUniform("edgeFade", rtl ? 0f : width, (rtl ? 1f : -1f) / fade);
+            drawer.setRenderEffect(RenderEffect.createRuntimeShaderEffect(ink, "menu"));
+            inkWidth = width;
+            inkRtl = rtl;
+        } catch (RuntimeException unavailable) {
+            noInk = true;
+            ModuleLog.error("Side menu ink fade unavailable", unavailable);
+        }
+    }
+
+    private void makeClear(boolean rtl) {
         for (View v = drawer; v != null; v = v == panel ? null : (View) v.getParent()) {
             if (v.getBackground() == null) continue;
             painted.put(v, v.getBackground());
             v.setBackground(null);
         }
         painted.putIfAbsent(panel, panel.getBackground());
-        panel.setBackgroundColor(PANEL);
+        // Keep Z and drawing order intact. The panel must not cast a vertical
+        // shadow or paint a hard rectangular tint over the continuous page blur.
+        ambient = panel.getOutlineAmbientShadowColor();
+        spot = panel.getOutlineSpotShadowColor();
+        panel.setOutlineAmbientShadowColor(0);
+        panel.setOutlineSpotShadowColor(0);
+        panel.setBackgroundColor(0);
+        softenInk(rtl);
         GlassLayer.apply(drawer);
         scrim(SCRIM);
     }
 
     private void restore() {
+        if (inkWidth > 0) drawer.setRenderEffect(null);
+        inkWidth = 0;
+        panel.setOutlineAmbientShadowColor(ambient);
+        panel.setOutlineSpotShadowColor(spot);
         if (drawer != null) GlassLayer.remove(drawer);
         painted.forEach(View::setBackground);
         painted.clear();
@@ -223,7 +268,8 @@ public final class DrawerChrome {
     public void release() {
         if (panel != null && page != null) show(0, 0, false);
         if (host != null && host.getBackground() == beforeChildren) host.setBackground(original);
-        reveal = null;
+        ink = reveal = null;
+        noInk = false;
         host = null;
         beforeChildren = original = null;
         settle = 0;
