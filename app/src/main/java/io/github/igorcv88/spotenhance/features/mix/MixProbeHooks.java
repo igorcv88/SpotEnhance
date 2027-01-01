@@ -187,7 +187,10 @@ public final class MixProbeHooks {
         };
     }
 
-    /** The catalog has no data for local files; length, title and artist are in the URI itself. */
+    /**
+     * The catalog has no data for local files; length, title and artist are in the URI itself,
+     * tempo, key and cover are given as unknown.
+     */
     private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile)
             throws ReflectiveOperationException {
         Method type = method(profile, "mix.trackDataType", loader);
@@ -198,6 +201,10 @@ public final class MixProbeHooks {
         Constructor<?> length = (Constructor<?>) profile.resolveMethod("mix.trackLength", loader);
         Constructor<?> identity = (Constructor<?>) profile.resolveMethod("mix.trackIdentity", loader);
         Constructor<?> artist = (Constructor<?>) profile.resolveMethod("mix.trackArtist", loader);
+        Constructor<?> tempo = (Constructor<?>) profile.resolveMethod("mix.trackTempo", loader);
+        Constructor<?> key = (Constructor<?>) profile.resolveMethod("mix.trackKey", loader);
+        Constructor<?> cover = (Constructor<?>) profile.resolveMethod("mix.trackCover", loader);
+        Constructor<?> images = (Constructor<?>) profile.resolveMethod("mix.trackImages", loader);
         Set<String> missing = ConcurrentHashMap.newKeySet();
         return new XC_MethodHook() {
             @Override
@@ -207,10 +214,10 @@ public final class MixProbeHooks {
                 try {
                     if (param.getResult() == null || value.get(param.getResult()) != null) return;
                     Class<?> wanted = (Class<?>) type.invoke(param.args[1]);
-                    Object data = fromUri(wanted, uri);
+                    Object data = localData(wanted, uri);
                     if (missing.add(wanted.getName())) {
                         ModuleLog.info("Mix probe: no catalog data " + wanted.getName() + " for local tracks"
-                                + (data != null ? ", taken from the URI" : ""));
+                                + (data != null ? ", supplied" : ""));
                     }
                     if (data == null) return;
                     param.setResult(result.newInstance(uri, data, status.newInstance(true, found)));
@@ -219,7 +226,7 @@ public final class MixProbeHooks {
                 }
             }
 
-            private Object fromUri(Class<?> wanted, String uri) throws ReflectiveOperationException {
+            private Object localData(Class<?> wanted, String uri) throws ReflectiveOperationException {
                 long durationMs = LocalUris.durationMs(uri);
                 if (wanted == length.getDeclaringClass() && durationMs > 0) {
                     // Kotlin stores a duration as nanoseconds shifted by one bit.
@@ -229,6 +236,11 @@ public final class MixProbeHooks {
                     String name = LocalUris.artist(uri);
                     List<?> artists = name.isEmpty() ? List.of() : List.of(artist.newInstance(name, ""));
                     return identity.newInstance(LocalUris.title(uri), "", "", artists, null, List.of());
+                }
+                // The editor refuses to open without these two, but accepts them as unknown.
+                if (wanted == tempo.getDeclaringClass()) return tempo.newInstance(0d, "", 0, key.newInstance("", ""));
+                if (wanted == cover.getDeclaringClass()) {
+                    return cover.newInstance(images.newInstance(List.of(), null, 1), null, null, null, null, null);
                 }
                 return null;
             }
