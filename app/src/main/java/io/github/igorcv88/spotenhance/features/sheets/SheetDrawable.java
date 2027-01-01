@@ -47,7 +47,7 @@ final class SheetDrawable extends Drawable {
     public void draw(Canvas canvas) {
         canvas.drawPath(shape, fill);
         int save = canvas.save();
-        canvas.clipRect(getBounds().left, getBounds().top, getBounds().right,
+        if (alpha != 0) canvas.clipRect(getBounds().left, getBounds().top, getBounds().right,
                 getBounds().top + Math.max(radii[0], rim.getStrokeWidth() * 2f));
         canvas.drawPath(shape, rim);
         canvas.restoreToCount(save);

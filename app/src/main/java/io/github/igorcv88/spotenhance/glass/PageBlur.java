@@ -50,7 +50,7 @@ public final class PageBlur {
                 float2 n = float2(sign(local.x), -1.0)*edge/max(length(edge), 0.001);
                 float t = depth/(20.0*d);
                 float bend = (1.0-smoothstep(0.0, 1.0, t))*smoothstep(0.0, 0.07, t);
-                half4 c = scene.eval(p - n*(14.0*d*bend));
+                half4 c = scene.eval(p - n*(21.0*d*bend));
                 half shine = half((1.0-smoothstep(0.0, 1.4*d, depth))*(0.18-0.12*n.y));
                 return half4(mix(c.rgb, half3(c.a), shine), c.a);
             }
@@ -121,7 +121,7 @@ public final class PageBlur {
     private void show(View page, float part) {
         shown = part;
         float density = page.getResources().getDisplayMetrics().density;
-        RenderEffect base = effect(part * (lensOwner == null ? RADIUS_DP : 7f) * density);
+        RenderEffect base = effect(part * (lensOwner == null ? RADIUS_DP : 13f) * density);
         if (lensOwner != null && !unsupported) {
             try {
                 if (lens == null) lens = new RuntimeShader(REFRACTION);
@@ -130,6 +130,7 @@ public final class PageBlur {
                 page.setRenderEffect(base == null ? glass : RenderEffect.createChainEffect(glass, base));
                 return;
             } catch (RuntimeException unavailable) {
+                io.github.igorcv88.spotenhance.bootstrap.ModuleLog.error("Sheet lens unavailable", unavailable);
                 unsupported = true;
                 lensOwner = null;
                 base = effect(part * RADIUS_DP * density);

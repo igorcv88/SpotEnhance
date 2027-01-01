@@ -228,8 +228,8 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
                 if (!backdrop.showsLabel()) backdrop.announceMix(animate);
                 float baseline = controls != null && controls.getHeight() > 0
                         ? ViewTreeAdapter.computeWindowRect(controls).top
-                            - ViewTreeAdapter.computeWindowRect(page).top - 5 * density
-                        : page.getHeight() * .81f;
+                            - ViewTreeAdapter.computeWindowRect(page).top - 14 * density
+                        : page.getHeight() * .81f - 9 * density;
                 backdrop.labelAt(page.getWidth() / 2f, baseline);
             }
             backdrop.setBubbles(bubbles());

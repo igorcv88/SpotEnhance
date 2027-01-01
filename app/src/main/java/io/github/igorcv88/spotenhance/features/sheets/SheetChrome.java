@@ -186,6 +186,28 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private final Set<View> sheets = Collections.newSetFromMap(new WeakHashMap<>());
         private boolean blursBelow;
         private String noted;
+        private View rimHost;
+        private SheetDrawable rim;
+        private String panelInfo;
+
+        // A background on the sheet is painted before opaque menu rows. Draw the
+        // specular edge on top of those rows without changing their touch targets.
+        private void followRim(View surface) {
+            if (surface != rimHost) {
+                if (rimHost != null) rimHost.getOverlay().remove(rim);
+                rimHost = surface;
+                rim = null;
+                if (surface == null) return;
+                float d = surface.getResources().getDisplayMetrics().density;
+                rim = new SheetDrawable(0, SHEET_RADIUS_DP * d, 0, 1.6f * d);
+                surface.getOverlay().add(rim);
+            }
+            if (rim != null && (rim.getBounds().width() != surface.getWidth()
+                    || rim.getBounds().height() != surface.getHeight())) {
+                rim.setBounds(0, 0, surface.getWidth(), surface.getHeight());
+            }
+        }
+
 
         WindowSession(Window window, View decor, Context context, boolean dialog, boolean overlay, View behind) {
             this.behind = new WeakReference<>(behind);
@@ -227,6 +249,15 @@ public final class SheetChrome implements PageLifecycle.Listener {
             Map<View, Shape> wanted = new LinkedHashMap<>();
             if (!byId.isEmpty()) collect(decor, byId, wanted);
 
+            if (dialog && wanted.containsValue(Shape.SHEET)) {
+                // Avoid applying the alpha filter twice to nested sheet containers.
+                for (View child : new ArrayList<>(wanted.keySet())) {
+                    if (wanted.get(child) != Shape.SHEET) continue;
+                    for (View v = child; v.getParent() instanceof View parent; v = parent) {
+                        if (wanted.get(parent) == Shape.SHEET) wanted.remove(parent);
+                    }
+                }
+            }
             for (View view : new ArrayList<>(styled.keySet())) {
                 if (!wanted.containsKey(view)) {
                     styled.remove(view);
@@ -305,6 +336,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 }
                 else if (sheet.getLayerType() == View.LAYER_TYPE_HARDWARE) GlassLayer.remove(sheet);
             }
+            followRim(open ? surface : null);
             blurPages(open);
             View below = behind.get();
             if (blurred && below != null) PageBlur.follow(below, this, surface);
@@ -367,7 +399,18 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 else if (background == null || nativeColor != null) color = LYRICS_CARD_COLOR;
                 else return;
             } else {
-                if (!painted && shape == Shape.SHEET && PLAIN_SHEET.equals(view.getClass().getName())
+                if (dialog && shape == Shape.SHEET && blur) {
+                    String info = view.getClass().getName() + " bg="
+                            + (background == null ? "none" : background.getClass().getName())
+                            + " bounds=" + ViewTreeAdapter.computeWindowRect(view);
+                    if (!info.equals(panelInfo)) {
+                        ModuleLog.info("Sheet panel " + info);
+                        panelInfo = info;
+                    }
+                    // The track dialog has a known panel but its own drawable need
+                    // not expose a solid colour. Keep the glass on that panel.
+                    if (!painted) nativeColor = 0xFF18191E;
+                } else if (!painted && shape == Shape.SHEET && PLAIN_SHEET.equals(view.getClass().getName())
                         && background == null) {
                     nativeColor = 0xFF17171A;
                 } else if (!painted) return;
@@ -435,6 +478,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 tree.removeOnGlobalLayoutListener(this);
                 tree.removeOnPreDrawListener(this);
             }
+            followRim(null);
             blurPages(false);
             pages.clear();
             sheets.forEach(GlassLayer::remove);

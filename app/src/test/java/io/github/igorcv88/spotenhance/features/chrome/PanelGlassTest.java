@@ -77,6 +77,7 @@ public final class PanelGlassTest {
         host.addView(panel, new FrameLayout.LayoutParams(460, 1000));
         layout();
 
+        Drawable hostBackground = host.getBackground();
         DrawerChrome chrome = new DrawerChrome(host);
         chrome.scan();
         panel.offsetLeftAndRight(-460);
@@ -96,7 +97,17 @@ public final class PanelGlassTest {
         assertTrue(Color.alpha(host.scrim) < 128);
         assertEquals(View.LAYER_TYPE_HARDWARE, compose.getLayerType());
 
+        // A settling scroller can move the page after the pre-draw listener.
+        page.setTranslationX(460);
+        host.getBackground().draw(new android.graphics.Canvas());
+        assertEquals(0f, page.getX(), 0f);
+        panel.offsetLeftAndRight(-460);
+        chrome.frame();
+        page.setTranslationX(28);
+        chrome.frame();
+        assertEquals(0f, page.getX(), 0f);
         chrome.release();
+        assertSame(hostBackground, host.getBackground());
         assertSame(black, panel.getBackground());
         assertSame(grey, inner.getBackground());
         assertEquals(0xB3000000, host.scrim);

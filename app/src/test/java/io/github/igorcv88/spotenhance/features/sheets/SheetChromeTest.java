@@ -140,6 +140,35 @@ public final class SheetChromeTest {
     }
 
     @Test
+    public void dialogWithTransparentPanelDoesNotApplyGlassToTheEntireWindow() {
+        SheetChrome chrome = chrome(ON);
+        chrome.onActivityResumed(activity);
+        Dialog dialog = new Dialog(activity);
+        FrameLayout content = new FrameLayout(dialog.getContext());
+        dialog.setContentView(content);
+        Drawable clear = new ColorDrawable(Color.TRANSPARENT);
+        FrameLayout sheet = add(content, R.id.design_bottom_sheet, clear);
+        dialog.show();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        chrome.onDialogShown(dialog);
+        View decor = dialog.getWindow().getDecorView();
+        layout(decor);
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        assertTrue(sheet.getBackground() instanceof SheetDrawable);
+        assertTrue(sheet.getClipToOutline());
+        assertEquals(View.LAYER_TYPE_HARDWARE, sheet.getLayerType());
+        assertEquals(View.LAYER_TYPE_NONE, content.getLayerType());
+        sheet.setTranslationY(280);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(280f, sheet.getTranslationY(), 0f);
+        dialog.dismiss();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertSame(clear, sheet.getBackground());
+        assertFalse(sheet.getClipToOutline());
+        chrome.onActivityStopped(activity);
+    }
+
+    @Test
     public void queueSheetAndItsControlsAreStyledButListRowsAreNot() {
         FrameLayout queue = add(root, R.id.queue_sheet, shape(0xFF121212));
         FrameLayout controls = add(queue, R.id.queue_controls_content_area,

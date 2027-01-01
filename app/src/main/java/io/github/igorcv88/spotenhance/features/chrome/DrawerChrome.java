@@ -1,9 +1,11 @@
 package io.github.igorcv88.spotenhance.features.chrome;
 
 import android.graphics.BlendMode;
-import android.graphics.LinearGradient;
+import android.graphics.Canvas;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.RuntimeShader;
 import android.graphics.RenderEffect;
-import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewParent;
@@ -34,6 +36,42 @@ public final class DrawerChrome {
     private boolean right;
     private float pin;
     private boolean pinned;
+    private View host;
+    private Drawable original;
+    private Drawable beforeChildren;
+    private int logged = -1;
+    private boolean lateMotion;
+    private int settle;
+    private boolean fallback;
+    private RuntimeShader reveal;
+    private static final String REVEAL = """
+            uniform shader sourcePage;
+            uniform float2 ramp;
+            half4 main(float2 pos) {
+                float t = (pos.x - ramp.x) * ramp.y;
+                if (t <= 0.0) return half4(0.0);
+                return sourcePage.eval(pos) * half(smoothstep(0.0, 1.0, t));
+            }
+            """;
+
+    // DrawerLayout can advance its scroller after pre-draw. Its background is recorded
+    // after computeScroll and before dispatchDraw, including frames driven by a fling.
+    private void watch(View parent) {
+        host = parent;
+        original = parent.getBackground();
+        Drawable probe = new ColorDrawable(0) {
+            @Override public void draw(Canvas canvas) {
+                if (host != parent || page == null || panel == null) return;
+                try {
+                    update(true);
+                } catch (RuntimeException failure) {
+                    ModuleLog.error("Side menu draw pass", failure);
+                }
+            }
+        };
+        beforeChildren = original == null ? probe : new LayerDrawable(new Drawable[]{original, probe});
+        parent.setBackground(beforeChildren);
+    }
     /** The host paints the panel black, which also keeps it from drawing the page behind it. */
     private final Map<View, Drawable> painted = new LinkedHashMap<>();
     private static final int PANEL = 0x40101014;
@@ -58,6 +96,7 @@ public final class DrawerChrome {
         for (View v = drawer; v != null; v = v.getParent() instanceof View parent ? parent : null) {
             if (v.getParent() == page.getParent()) {
                 panel = v;
+                if (v.getParent() instanceof View parent) watch(parent);
                 content = ViewTreeAdapter.findFirstByEntryNames(page, Collections.singleton("coordinator_layout"));
                 return;
             }
@@ -66,19 +105,46 @@ public final class DrawerChrome {
 
     /** Call before each frame. */
     public void frame() {
-        if (panel == null || page == null) return;
+        update(false);
+    }
+
+    private void update(boolean drawing) {
+        if (panel == null || page == null || host == null || panel.getParent() != host
+                || page.getParent() != host) return;
         int width = panel.getWidth();
         boolean rtl = panel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         float start = panel.getX();
         int visible = !panel.isShown() ? 0 : Math.max(0, Math.round(Math.min(
-                start + width, ((View) panel.getParent()).getWidth()) - Math.max(0, start)));
+                start + width, host.getWidth()) - Math.max(0, start)));
         if (width == 0 || visible == 0) {
+            if (step != 0) {
+                settle = 3;
+                ModuleLog.info("Side menu closed lateMotion=" + lateMotion + " x=" + page.getX());
+                logged = -1;
+                lateMotion = false;
+            }
             show(0, 0, rtl);
+            if (settle > 0) {
+                if (page.getTranslationX() != 0) page.setTranslationX(0);
+                if (!drawing) {
+                    settle--;
+                    host.postInvalidateOnAnimation();
+                }
+            }
             return;
         }
         // Drawer hosts can move the content by relayout, translation, or both.
         // Preserve layout and the gesture coordinates of the sliding sibling.
-        pin = ((View) page.getParent()).getPaddingLeft() - page.getLeft();
+        settle = 0;
+        pin = host.getPaddingLeft() - page.getLeft();
+        if (drawing && page.getTranslationX() != pin) lateMotion = true;
+        int phase = visible >= width - 1 ? 2 : visible > width / 2 ? 1 : 0;
+        if (phase != logged) {
+            logged = phase;
+            ModuleLog.info("Side menu host=" + host.getClass().getName() + " visible=" + visible
+                    + "/" + width + " pageX=" + page.getX() + " left=" + page.getLeft()
+                    + " contentX=" + (content == null ? "-" : content.getX()) + " draw=" + drawing);
+        }
         if (page.getTranslationX() != pin) page.setTranslationX(pin);
         pinned = true;
         // Some host builds translate a full-width content wrapper inside MainLayout.
@@ -109,15 +175,22 @@ public final class DrawerChrome {
         }
         float density = page.getResources().getDisplayMetrics().density;
         float radius = Math.max(1, BLUR_DP * density * next / STEPS);
-        float outside = Math.max(1, rtl ? edge : page.getWidth() - edge);
-        float fade = Math.min(96 * density, outside) * (rtl ? -1 : 1);
-        LinearGradient mask = new LinearGradient(edge, 0, edge + fade, 0,
-                new int[]{0xFF000000, 0xD7000000, 0x28000000, 0},
-                new float[]{0, .25f, .75f, 1}, Shader.TileMode.CLAMP);
-        RenderEffect glass = RenderEffect.createBlendModeEffect(PageBlur.effect(radius),
-                RenderEffect.createShaderEffect(mask), BlendMode.DST_IN);
-        page.setRenderEffect(RenderEffect.createBlendModeEffect(
-                RenderEffect.createOffsetEffect(0, 0), glass, BlendMode.SRC_OVER));
+        RenderEffect base = PageBlur.effect(radius);
+        float outside = rtl ? edge : page.getWidth() - edge;
+        if (!fallback && outside > 1) {
+            // Start with a fully blurred page. Reveal the original only beyond the panel.
+            float fade = Math.min(96 * density, outside) * (rtl ? -1 : 1);
+            try {
+                if (reveal == null) reveal = new RuntimeShader(REVEAL);
+                reveal.setFloatUniform("ramp", edge, 1f / fade);
+                RenderEffect sharp = RenderEffect.createRuntimeShaderEffect(reveal, "sourcePage");
+                base = RenderEffect.createBlendModeEffect(base, sharp, BlendMode.SRC_OVER);
+            } catch (RuntimeException failure) {
+                fallback = true;
+                ModuleLog.error("Side menu uses full blur", failure);
+            }
+        }
+        page.setRenderEffect(base);
     }
 
     private void makeClear() {
@@ -149,6 +222,12 @@ public final class DrawerChrome {
 
     public void release() {
         if (panel != null && page != null) show(0, 0, false);
+        if (host != null && host.getBackground() == beforeChildren) host.setBackground(original);
+        reveal = null;
+        host = null;
+        beforeChildren = original = null;
+        settle = 0;
+        logged = -1;
         content = null;
         panel = null;
         page = null;
