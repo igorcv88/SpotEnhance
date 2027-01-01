@@ -47,7 +47,7 @@ that do not fit fall back to a flat wash.
 | Create and Premium tabs | present and clickable | no | open |
 | Unsupported version or other process | no hooks, native UI | yes | open |
 | Each kill switch and the master switch | that surface stays native after restart | headers, sheets, lyrics | open |
-| Navbar and mini-player | glass; restored on stop | yes | open |
+| Navbar and mini-player | one lens each; restored on stop | yes | open |
 | Now Playing chrome and tint | capsules, footer, video stays native | yes | open |
 | Page headers | glass bars; lists and Compose untouched | yes | open |
 | Sheets and queue | drag, swipe dismiss, IME, back | restore and dismiss | open |

@@ -6,6 +6,8 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 
 ## Milestone Summary
 
+PRs A–F now ship together as `pr-a-f` -> `main`, and X0–X3 as `pr-x` -> `main`. The branches below are the history of each stage.
+
 | PR | Branch -> Base | Scope | Status | Verification Gate |
 |---|---|---|---|---|
 | **PR A** | `pr-a` -> `main` | Foundation, fail-closed profiles (`9.1.94.1929` & `9.2.14.2576`), cosmetic allowlist, zero-`INTERNET` settings app, `OpticalLabActivity` + `LensShader`, sanitized diagnostics | **DONE** | `14/14` unit tests, `lintDebug` 0 errors, `assembleDebug` 0 permissions, offline DEX extractor verified on both APKs |
@@ -71,6 +73,10 @@ Tracks incremental progress across visual PRs (**A–F**) and the separate exper
 - [x] Card around the lyrics element once the host fills it; a colour the host set is kept. No lyric fetching, unlocking or entitlement change.
 - [x] Tests: clicks, content description, padding, outline, restore, dismiss, list rows, kill switches. `OriginalStateStore` no longer lets a restored drawable override host padding.
 - [ ] Device check: drag, swipe dismiss, IME in sheets, TalkBack order, contrast, and which menus are Views rather than Compose (Compose and `PopupWindow` menus stay native).
+
+### Consolidation review (A–F)
+- [x] Seven defects fixed in B–F; list and tests in `docs/HANDOFF.md` 3.11.
+- [x] APK facts in `docs/HANDOFF.md` corrected against the real files (sizes, dex counts, split hashes).
 
 ### PR F — Validation
 - [x] Profile, hook targets and resource ids checked against the APK installed on the S25 Ultra.

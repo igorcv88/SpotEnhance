@@ -1,5 +1,8 @@
 # Handoff: X1, X2 and X3 (independent local mixing)
 
+> Executed on branch `pr-x`; its current state is in `localmixlab/README.md` there. The text below is
+> the original brief.
+
 Read first, on branch `pr-x0` (worktree `C:\Users\igorv\SpotEnhance-x0`):
 `docs/x0/X0_LOCAL_MIX_INVESTIGATION.md`, `docs/x0/HANDOFF_X.md`, `tools/x0/`.
 
@@ -42,5 +45,5 @@ permission in the settings app. Do not copy code from unlicensed projects; keep 
   kept 24 hours. Do not change the workflow or secrets.
 - `tools/perf/analyze_overrun.py` can be reused for X3 once the process name in
   `frame_overrun.sql` points at the lab app.
-- Visual stack: `pr-a` to `pr-f`, stacked PRs #1 to #6, none merged. See `docs/VALIDATION.md` for
+- Visual stack: `pr-a` to `pr-f`, since consolidated into `pr-a-f`, not merged. See `docs/VALIDATION.md` for
   its open device work.

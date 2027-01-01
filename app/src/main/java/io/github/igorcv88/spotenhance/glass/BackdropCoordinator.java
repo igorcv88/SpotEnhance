@@ -192,6 +192,11 @@ public final class BackdropCoordinator {
         return host != null && state.tryReserve(host, bytes);
     }
 
+    /** Returns bytes claimed by a lens that ended up without a backdrop to refract. */
+    public synchronized void releaseLens(View host) {
+        state.release(host);
+    }
+
     public long reservedBytes() {
         return state.total();
     }

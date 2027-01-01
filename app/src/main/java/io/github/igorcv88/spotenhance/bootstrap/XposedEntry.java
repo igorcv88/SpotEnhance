@@ -123,7 +123,6 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
         String surface = config.isSurfaceEnabled(SheetChrome.SHEETS)
                 ? SheetChrome.SHEETS : SheetChrome.LYRICS;
         registry.registerSurface(surface, "android.app.Dialog", false, config, profile, () -> {
-            pageLifecycle.addListener(sheets);
             XposedHelpers.findAndHookMethod(Dialog.class, "show", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -135,6 +134,8 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
                     }
                 }
             });
+            // After the hook: a failed installation must leave every window native.
+            pageLifecycle.addListener(sheets);
         }, null);
         ModuleLog.info("Chrome visual surfaces registered for profile " + profile.versionName());
     }

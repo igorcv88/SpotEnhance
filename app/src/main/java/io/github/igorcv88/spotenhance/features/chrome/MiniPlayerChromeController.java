@@ -4,6 +4,7 @@ import android.annotation.TargetApi;
 import android.graphics.Outline;
 import android.view.View;
 import android.view.ViewOutlineProvider;
+import android.view.ViewParent;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -32,8 +33,8 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
  * ({@code now_playing_bar_layout} / {@code MainLayoutContentContainerView}).
  *
  * <p>Applies a rounded refractive {@link GlassSurface} directly as the container background (zero
- * orphan overlay views), handles {@code GONE}/{@code VISIBLE} open/close transitions cleanly,
- * falls back to the native card background whenever an embedded {@code VideoSurfaceView} is
+ * orphan overlay views), keeps one lens per chain of nested containers, handles
+ * {@code GONE}/{@code VISIBLE} open/close transitions cleanly, falls back to the native card background whenever an embedded {@code VideoSurfaceView} is
  * visible, and restores 100% original state on disable or failure.</p>
  */
 @TargetApi(33)
@@ -72,6 +73,14 @@ public final class MiniPlayerChromeController {
     public synchronized void bindMiniPlayer(View miniBar, ConfigSnapshot config) {
         if (miniBar == null || config == null || !config.isSurfaceEnabled(SURFACE_NAME)) {
             return;
+        }
+        View outer = boundAncestor(miniBar);
+        if (outer != null) {
+            refresh(outer, config);
+            return;
+        }
+        for (View bound : new ArrayList<>(boundMiniBars.keySet())) {
+            if (isAncestor(miniBar, bound)) release(bound);
         }
         stateStore.captureIfAbsent(miniBar);
         BoundMini entry = boundMiniBars.get(miniBar);
@@ -135,8 +144,8 @@ public final class MiniPlayerChromeController {
         float density = miniBar.getResources() != null
                 ? miniBar.getResources().getDisplayMetrics().density
                 : 3.0f;
-        final float radiusPx = entry.cornerRadiusPx > 0f ? entry.cornerRadiusPx : DEFAULT_CORNER_RADIUS_DP * density;
-        entry.surface.updateConfig(config, density, radiusPx, true);
+        boolean radiusChanged = entry.surface.cornerRadiusPx() != entry.cornerRadiusPx;
+        entry.surface.updateConfig(config, density, entry.cornerRadiusPx, true);
         entry.surface.markBackdropDirty();
 
         coordinator.registerGlassHost(SURFACE_NAME, miniBar);
@@ -144,9 +153,12 @@ public final class MiniPlayerChromeController {
             stateStore.clipDecorated(miniBar, new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, Math.max(1, view.getWidth()), Math.max(1, view.getHeight()), radiusPx);
+                    outline.setRoundRect(0, 0, Math.max(1, view.getWidth()),
+                            Math.max(1, view.getHeight()), entry.cornerRadiusPx);
                 }
             });
+        } else if (radiusChanged) {
+            miniBar.invalidateOutline();
         }
         stateStore.decorate(miniBar, entry.surface);
     }
@@ -213,20 +225,33 @@ public final class MiniPlayerChromeController {
         return false;
     }
 
+    /** The bound container around {@code view}: the host paints the card colour on the outer one. */
+    private View boundAncestor(View view) {
+        for (ViewParent p = view.getParent(); p instanceof View parent; p = p.getParent()) {
+            if (boundMiniBars.containsKey(parent)) return parent;
+        }
+        return null;
+    }
+
+    private static boolean isAncestor(View ancestor, View view) {
+        for (ViewParent p = view.getParent(); p != null; p = p.getParent()) {
+            if (p == ancestor) return true;
+        }
+        return false;
+    }
+
+    private void release(View view) {
+        BoundMini entry = boundMiniBars.remove(view);
+        if (entry == null) return;
+        entry.scheduler.detach();
+        entry.surface.release();
+        coordinator.unregisterGlassHost(view);
+        stateStore.restore(view);
+    }
+
     public synchronized void restoreAll() {
-        List<Map.Entry<View, BoundMini>> snapshot = new ArrayList<>(boundMiniBars.entrySet());
-        boundMiniBars.clear();
-        for (Map.Entry<View, BoundMini> e : snapshot) {
-            View v = e.getKey();
-            BoundMini b = e.getValue();
-            if (b != null) {
-                b.scheduler.detach();
-                b.surface.release();
-            }
-            if (v != null) {
-                coordinator.unregisterGlassHost(v);
-                stateStore.restore(v);
-            }
+        for (View view : new ArrayList<>(boundMiniBars.keySet())) {
+            release(view);
         }
     }
 }

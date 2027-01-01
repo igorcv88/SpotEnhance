@@ -14,6 +14,7 @@ public final class FrameScheduler {
     private View attachedHost;
     private Runnable onDirtyCallback;
     private boolean active;
+    private boolean stopped;
 
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::dispatchDirty;
     private final View.OnLayoutChangeListener layoutListener =
@@ -26,6 +27,7 @@ public final class FrameScheduler {
         @Override
         public void onViewAttachedToWindow(View v) {
             registerTreeObserver(v);
+            active = !stopped;
             dispatchDirty();
         }
 
@@ -42,6 +44,7 @@ public final class FrameScheduler {
         this.attachedHost = host;
         this.onDirtyCallback = onDirty;
         this.active = true;
+        this.stopped = false;
         host.addOnLayoutChangeListener(layoutListener);
         host.addOnAttachStateChangeListener(attachListener);
         if (host.isAttachedToWindow()) {
@@ -50,6 +53,7 @@ public final class FrameScheduler {
     }
 
     public synchronized void onHostResumed() {
+        stopped = false;
         if (attachedHost != null) {
             active = true;
             dispatchDirty();
@@ -57,6 +61,7 @@ public final class FrameScheduler {
     }
 
     public synchronized void onHostStopped() {
+        stopped = true;
         active = false;
     }
 

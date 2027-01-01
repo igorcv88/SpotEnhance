@@ -1,6 +1,6 @@
 # SpotEnhance — AI Insights & Session Handoff
 
-Last updated: **PR A completed & verified green** (`2026-12-31`).
+Last updated: **PRs A–F consolidated into `pr-a-f` after review** (`2026-12-31`).
 
 > **Purpose:** Continuously maintained engineering handoff and AI reverse-engineering insights so any agent or contributor can resume seamlessly across context boundaries without re-decompiling APKs or guessing architectural invariants.
 
@@ -20,12 +20,8 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
    - **Completely separate** from the visual module (`pr-x0` branches directly from `main`, **zero mutable hooks**).
    - Must never spoof catalog track IDs, alter entitlement/region/auth, touch DRM/encrypted cache, or inject a competing background player inside `com.spotify.music`.
 3. **Git & CI Policy:**
-   - Stacked visual PRs (**do NOT auto-merge**):
-     - `pr-a` -> `main` (Foundation + Optical Lab + Profiles + Diagnostics)
-     - `pr-b` -> `pr-a` (GPU Backdrop + GlassRenderer + Navbar + Mini-Player)
-     - `pr-c` -> `pr-b` (Expanded Now Playing + Read-Only Track Transitions + WindowInsets Immersion)
-   - Independent experimental PR (**do NOT auto-merge**):
-     - `pr-x0` -> `main` (Local Files vs Official Mix Investigation + Synthetic Audio Fixtures)
+   - Visual work, one PR (**do NOT auto-merge**): `pr-a-f` -> `main`. It contains the full history of the former stack `pr-a` … `pr-f` (PRs #1–#6, superseded) plus the review fixes in 3.11.
+   - Experimental local mixing, one PR (**do NOT auto-merge**): `pr-x` -> `main`, containing X0–X3. It shares no file with the visual branch.
    - Always run `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` locally and confirm exit `0` before pushing to preserve GitHub Actions budget.
    - note on Windows Robolectric: `app/src/test/resources/robolectric.properties` pins `sdk=34` because Robolectric `4.14.1` caps at API 35 while `compileSdk` / `targetSdk` is `36`.
 
@@ -36,10 +32,10 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
 - **Target Reference Device:** Samsung Galaxy S25 Ultra (`SM-S938B`), Android 17 (`SDK 37`), One UI `90000`, `1440x3120`, 120 Hz adaptive (`8.33 ms` frame period), Xposed API `82`.
 - **Two Exact Pinned Profiles Supported (`TargetResolver`):**
   1. **`9.1.94.1929` (`versionCode = 147600575`):**
-     - Monolithic APK SHA-256: `a0a6fbe6b87249bd3de88f16b342cce233f94513d41a0f6f2a06558ba51a9304` (`152,188,835` bytes, `classes.dex`..`classes14.dex`).
+     - Monolithic APK SHA-256: `a0a6fbe6b87249bd3de88f16b342cce233f94513d41a0f6f2a06558ba51a9304` (`153,798,178` bytes, `classes.dex`..`classes17.dex`).
   2. **`9.2.14.2576` (`versionCode = 150226544`, pulled read-only from the S25 Ultra):**
-     - `base.apk` SHA-256: `c9afd411b92e51c34d777e89d12e6c08aa05b6d72af529e5e02a3c5587f422bb` (`102,086,568` bytes, `classes.dex`..`classes15.dex`).
-     - Split APKs: `split_config.arm64_v8a.apk` (`2eb06b21521a...`), `split_config.en.apk` (`92b750a88ba5...`), `split_config.xxhdpi.apk` (`d8ef2d3217c4...`).
+     - `base.apk` SHA-256: `c9afd411b92e51c34d777e89d12e6c08aa05b6d72af529e5e02a3c5587f422bb` (`102,086,568` bytes, `classes.dex`..`classes14.dex`).
+     - Split APKs: `split_config.arm64_v8a.apk` (`0199866adb1a...`), `split_config.en.apk` (`a8095bf426e1...`), `split_config.xxhdpi.apk` (`a2cd9af4db22...`).
 - **Offline Profile Verifier:** `python tools/extract_spotify_profile.py <apk>` deterministically validates all profile method/field descriptors against raw DEX tables without runtime DexKit overhead.
 
 ---
@@ -132,6 +128,16 @@ Last updated: **PR A completed & verified green** (`2026-12-31`).
 - See `docs/VALIDATION.md` for what was measured and what is still open, and `docs/HANDOFF_X1_X3.md` for the experimental track.
 - The reference phone has no root and no hooking framework, and runs the stock Play Store Spotify, so the module cannot currently be loaded there.
 - The resolver gates on version name and code. The pinned base APK SHA-256 prefix is recorded but not enforced at startup.
+
+### 3.11 Consolidation review of PRs B–F
+Each item has a test in `ConsolidationReviewTest` that failed before the fix, except the last one.
+- Nested mini-player containers (`now_playing_mini_container` around `now_playing_bar_layout`) got one lens each. Now the outermost reported container owns the only lens.
+- Chrome that was detached and reattached ignored scroll damage until the next layout pass.
+- Restoring wrote a null background tint, which erases a tint the host's own drawable carries.
+- A background the host cleared while glass was active came back on restore.
+- The mini-player's clip kept the first corner radius after the host reported another, and stayed in place under the video fallback.
+- A lens whose backdrop did not fit kept its share of the 16 MiB budget.
+- If hooking `Dialog#show` failed, sheets inside Activities were still styled although the surface was reported as off.
 
 ---
 

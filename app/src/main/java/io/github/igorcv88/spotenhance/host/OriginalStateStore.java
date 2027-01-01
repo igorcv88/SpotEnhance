@@ -40,11 +40,20 @@ public final class OriginalStateStore {
         /** Restores only properties decoration mutates; alpha, padding etc. stay host-owned. */
         void applyTo(View v) {
             setBackgroundKeepingPadding(v, background);
-            v.setBackgroundTintList(backgroundTintList);
-            if (outlineMutated) {
-                v.setOutlineProvider(outlineProvider);
-                v.setClipToOutline(clipToOutline);
-            }
+            restoreTint(v);
+            restoreOutline(v);
+        }
+
+        /** Writing a null tint would erase the tint a native drawable carries itself. */
+        void restoreTint(View v) {
+            if (backgroundTintList != null) v.setBackgroundTintList(backgroundTintList);
+        }
+
+        void restoreOutline(View v) {
+            if (!outlineMutated) return;
+            outlineMutated = false;
+            v.setOutlineProvider(outlineProvider);
+            v.setClipToOutline(clipToOutline);
         }
     }
 
@@ -76,7 +85,9 @@ public final class OriginalStateStore {
         if (current != decoration) {
             setBackgroundKeepingPadding(view, decoration);
         }
-        view.setBackgroundTintList(null);
+        if (view.getBackgroundTintList() != null) {
+            view.setBackgroundTintList(null);
+        }
     }
 
     /** Clips {@code view} to {@code provider}; the original outline is restored with the view. */
@@ -137,18 +148,19 @@ public final class OriginalStateStore {
         return state == null ? null : state.background;
     }
 
-    /** Restores native background/tint without forgetting the baseline snapshot. */
+    /** Restores native background, tint and outline without forgetting the baseline snapshot. */
     public synchronized boolean applyNativeBackground(View view) {
         if (view == null) return false;
         SavedState state = states.get(view);
         if (state == null) return false;
+        state.restoreOutline(view);
         // A background the host assigned over the decoration is already the native one.
         if (state.decoration != null && view.getBackground() != state.decoration) {
             state.background = view.getBackground();
             return true;
         }
         setBackgroundKeepingPadding(view, state.background);
-        view.setBackgroundTintList(state.backgroundTintList);
+        state.restoreTint(view);
         return true;
     }
 
@@ -189,7 +201,7 @@ public final class OriginalStateStore {
 
     private static void adoptHostBackground(View view, SavedState state) {
         Drawable current = view.getBackground();
-        if (state.decoration != null && current != state.decoration && current != null) {
+        if (state.decoration != null && current != state.decoration) {
             state.background = current;
         }
     }

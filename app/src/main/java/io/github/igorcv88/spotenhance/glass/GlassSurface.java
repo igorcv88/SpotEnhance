@@ -131,6 +131,7 @@ public final class GlassSurface extends Drawable {
             boolean dirty = localDirty;
             localDirty = false;
             frame = coordinator.acquireSharedChromeFrame(windowRect, marginPx, vsyncNs, dirty);
+            if (frame == null) coordinator.releaseLens(host);
         }
 
         renderer.render(surfaceName, canvas, bounds, windowRect, frame, material, cornerRadii, lensState, vsyncNs);
