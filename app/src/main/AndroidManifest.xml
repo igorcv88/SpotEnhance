@@ -35,6 +35,12 @@
         </activity>
 
         <activity
+            android:name=".ui.LibraryActivity"
+            android:exported="false"
+            android:label="Adjust library"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale" />
+
+        <activity
             android:name=".ui.OpticalLabActivity"
             android:exported="false"
             android:label="@string/optical_lab_title"

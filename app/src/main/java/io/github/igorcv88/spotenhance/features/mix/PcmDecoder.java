@@ -12,7 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /** Decodes the first audio track of a file with the platform codecs, one buffer at a time. */
-final class PcmDecoder implements AutoCloseable {
+public final class PcmDecoder implements AutoCloseable {
     private static final long STALL_MS = 5000;
 
     private final AssetFileDescriptor file;
@@ -35,7 +35,7 @@ final class PcmDecoder implements AutoCloseable {
     }
 
     /** Takes ownership of {@code file}, also when opening fails. */
-    static PcmDecoder open(AssetFileDescriptor file, double startMs) throws IOException {
+    public static PcmDecoder open(AssetFileDescriptor file, double startMs) throws IOException {
         PcmDecoder decoder = new PcmDecoder(file, startMs);
         try {
             decoder.prepare();
@@ -67,12 +67,12 @@ final class PcmDecoder implements AutoCloseable {
         if (sampleRate == 0) throw new IOException("No audio in the file");
     }
 
-    int sampleRate() {
+    public int sampleRate() {
         return sampleRate;
     }
 
     /** Fills {@code stereo} with up to {@code frames} frames; returns their number, or -1 at the end. */
-    int read(float[] stereo, int frames) throws IOException {
+    public int read(float[] stereo, int frames) throws IOException {
         try {
             while (output == null || !output.hasRemaining()) {
                 if (outputDone) return -1;

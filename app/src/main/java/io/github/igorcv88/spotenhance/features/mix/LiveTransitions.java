@@ -49,6 +49,7 @@ final class LiveTransitions {
     private KeptTransition mixing;
     private long mixingSince;
     private String done;
+    private String noted;
 
     LiveTransitions(Function<String, String> recipes, Player player, Timer timer, LongSupplier clock, Consumer<String> log) {
         this.recipes = recipes;
@@ -77,6 +78,7 @@ final class LiveTransitions {
         String item = now.current().uid();
         if (done != null && !done.equals(item)) done = null;
         KeptTransition transition = next(now);
+        note(now, transition);
         // The user went back in the same track and will reach the transition once more.
         if (transition != null && now.positionMs().getAsLong() < transition.startA() - LEAD_MS) done = null;
         if (transition == null || !now.running() || item.equals(done)) {
@@ -152,6 +154,16 @@ final class LiveTransitions {
         Now playlist = before;
         forget();
         player.goOn(playlist, position);
+    }
+
+    /** Says once per pair with a local track whether its transition will be played. */
+    private void note(Now now, KeptTransition transition) {
+        if (now.next() == null || !LocalUris.isLocal(now.current().uri()) && !LocalUris.isLocal(now.next().uri())) return;
+        String pair = now.current().uid() + " -> " + now.next().uid();
+        if (pair.equals(noted)) return;
+        noted = pair;
+        log.accept("pair " + pair + (transition != null ? " mixes at " + transition.startA()
+                : recipes.apply(now.current().uid()) == null ? " has no kept transition" : " does not fit its kept transition"));
     }
 
     private void forget() {

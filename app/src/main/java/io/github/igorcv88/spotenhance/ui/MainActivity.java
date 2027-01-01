@@ -86,6 +86,11 @@ public final class MainActivity extends Activity {
         container.addView(buildToggle("Test: Mix with local files (transitions are not saved)", current.mixLocalProbe,
                 checked -> update(current.toBuilder().mixLocalProbe(checked).build())));
 
+        Button adjustLibrary = new Button(this);
+        adjustLibrary.setText("Adjust library for Mix");
+        adjustLibrary.setOnClickListener(v -> startActivity(new Intent(this, LibraryActivity.class)));
+        container.addView(adjustLibrary);
+
         Button openLab = new Button(this);
         openLab.setText("Open Optical Calibration Lab");
         openLab.setOnClickListener(v -> startActivity(new Intent(this, OpticalLabActivity.class)));
