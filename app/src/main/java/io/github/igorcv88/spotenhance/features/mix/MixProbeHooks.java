@@ -8,6 +8,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -24,6 +26,7 @@ public final class MixProbeHooks {
     public static final String PLAYLIST_ITEM = "mix.playlistItem";
     public static final String ITEM_SIGNAL = "mix.itemSignal";
     public static final String COMPUTED = "mix.computedTransitions";
+    public static final String TRACK_DATA = "mix.trackData";
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
@@ -51,7 +54,8 @@ public final class MixProbeHooks {
             // The save guard goes first: the editor must never open for a local pair without it.
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
-            installed.add(hook(loader, profile, COMPUTED, false, computedObserver(loader, profile)));
+            installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile)));
+            installed.add(hook(loader, profile, TRACK_DATA, true, lengthProvider(loader, profile)));
             health.recordAttach(SURFACE);
             ModuleLog.info("Mix probe: active");
         } catch (Throwable failure) {
@@ -125,10 +129,12 @@ public final class MixProbeHooks {
         };
     }
 
-    /** The editor cannot open without this answer, so its content shows what a local pair is missing. */
-    private static XC_MethodHook computedObserver(ClassLoader loader, ReflectionProfile profile)
+    /** Logs the transitions the editor starts from and completes those of pairs with a local track. */
+    private static XC_MethodHook computedCompleter(ClassLoader loader, ReflectionProfile profile)
             throws ReflectiveOperationException {
         Method bytes = method(profile, "mix.messageBytes", loader);
+        Method parse = method(profile, "mix.parseMessage", loader);
+        Object answerType = profile.resolveField("mix.computedDefault", loader).get(null);
         AtomicInteger remaining = new AtomicInteger(MAX_COMPUTED_LOGS);
         return new XC_MethodHook() {
             @Override
@@ -139,6 +145,19 @@ public final class MixProbeHooks {
                     ModuleLog.error("Mix probe: computed answer failed", param.getThrowable());
                 } else {
                     write("computed answer", param.getResult());
+                    complete(param);
+                }
+            }
+
+            private void complete(MethodHookParam param) {
+                if (!answerType.getClass().isInstance(param.getResult())) return;
+                try {
+                    byte[] completed = LocalTransition.complete((byte[]) bytes.invoke(param.getResult()));
+                    if (completed == null) return;
+                    param.setResult(parse.invoke(null, answerType, completed));
+                    ModuleLog.info("Mix probe: starting transition set for a local pair");
+                } catch (Throwable failure) {
+                    ModuleLog.error("Mix probe: computed answer left unchanged", failure);
                 }
             }
 
@@ -149,6 +168,41 @@ public final class MixProbeHooks {
                     MessageLog.write(line -> ModuleLog.info("Mix probe: " + line), name, (byte[]) bytes.invoke(message));
                 } catch (Throwable unreadable) {
                     ModuleLog.error("Mix probe: " + name + " unreadable", unreadable);
+                }
+            }
+        };
+    }
+
+    /** The catalog has no data for local files; the length is the one part the URI itself holds. */
+    private static XC_MethodHook lengthProvider(ClassLoader loader, ReflectionProfile profile)
+            throws ReflectiveOperationException {
+        Method type = method(profile, "mix.trackDataType", loader);
+        Field value = profile.resolveField("mix.trackDataValue", loader);
+        Object found = profile.resolveField("mix.trackDataFound", loader).get(null);
+        Constructor<?> result = (Constructor<?>) profile.resolveMethod("mix.trackDataResult", loader);
+        Constructor<?> status = (Constructor<?>) profile.resolveMethod("mix.trackDataStatus", loader);
+        Constructor<?> length = (Constructor<?>) profile.resolveMethod("mix.trackLength", loader);
+        Set<String> missing = ConcurrentHashMap.newKeySet();
+        return new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                String uri = (String) param.args[0];
+                if (!LocalUris.isLocal(uri) || param.args[1] == null || param.hasThrowable()) return;
+                try {
+                    if (param.getResult() == null || value.get(param.getResult()) != null) return;
+                    Class<?> wanted = (Class<?>) type.invoke(param.args[1]);
+                    long durationMs = LocalUris.durationMs(uri);
+                    boolean provided = wanted == length.getDeclaringClass() && durationMs > 0;
+                    if (missing.add(wanted.getName())) {
+                        ModuleLog.info("Mix probe: no catalog data " + wanted.getName() + " for local tracks"
+                                + (provided ? ", length taken from the URI" : ""));
+                    }
+                    if (!provided) return;
+                    // Kotlin stores a duration as nanoseconds shifted by one bit.
+                    Object data = length.newInstance(durationMs * 1_000_000L << 1, List.of(), List.of(), List.of());
+                    param.setResult(result.newInstance(uri, data, status.newInstance(true, found)));
+                } catch (Throwable failure) {
+                    ModuleLog.error("Mix probe: track data left unchanged", failure);
                 }
             }
         };

@@ -16,7 +16,9 @@ public final class MixHookAllowlist {
             "Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;",
             true,
             "Lp/dd8;->p(Lcom/spotify/automix/esperanto/proto/EsAutomix$GetComputedTransitionsRequest;Lp/uxo;)Ljava/lang/Object;",
-            false,
+            true,
+            "Lp/km40;->d(Ljava/lang/String;Lp/zl40;)Lp/hm40;",
+            true,
             "Lcom/spotify/player/model/AutoValue_PlayerState$Builder;->build()Lcom/spotify/player/model/PlayerState;",
             false);
 

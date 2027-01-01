@@ -14,6 +14,16 @@ final class LocalUris {
         return uri != null && uri.startsWith(PREFIX);
     }
 
+    /** Spotify ends a local URI with the length in seconds; returns 0 when it cannot be read. */
+    static long durationMs(String uri) {
+        if (!isLocal(uri)) return 0;
+        try {
+            return Math.max(0, Integer.parseInt(uri.substring(uri.lastIndexOf(':') + 1))) * 1000L;
+        } catch (NumberFormatException unknown) {
+            return 0;
+        }
+    }
+
     /** True when the message names a local file, directly or inside a Base64 value. */
     static boolean mentionedIn(byte[] message) {
         String text = new String(message, StandardCharsets.ISO_8859_1);

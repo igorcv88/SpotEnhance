@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 /** Writes an encoded message to the log in parts, because Android cuts long lines. */
 final class MessageLog {
     static final int MAX_BYTES = 120_000;
-    private static final int PART = 3000;
+    private static final int PART = 2000;
 
     private MessageLog() {}
 

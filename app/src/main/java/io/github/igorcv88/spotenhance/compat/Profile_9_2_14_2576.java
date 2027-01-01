@@ -72,6 +72,14 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;");
         putMethod(m, "mix.computedTransitions",
                 "Lp/dd8;->p(Lcom/spotify/automix/esperanto/proto/EsAutomix$GetComputedTransitionsRequest;Lp/uxo;)Ljava/lang/Object;");
+        putMethod(m, "mix.parseMessage",
+                "Lcom/google/protobuf/f;->parseFrom(Lcom/google/protobuf/f;[B)Lcom/google/protobuf/f;");
+        putMethod(m, "mix.trackData", "Lp/km40;->d(Ljava/lang/String;Lp/zl40;)Lp/hm40;");
+        putMethod(m, "mix.trackDataType", "Lp/zl40;->type()Ljava/lang/Class;");
+        putMethod(m, "mix.trackDataResult", "Lp/hm40;-><init>(Ljava/lang/String;Lp/np40;Lp/gm40;)V");
+        putMethod(m, "mix.trackDataStatus", "Lp/gm40;-><init>(ZLp/fm40;)V");
+        putMethod(m, "mix.trackLength",
+                "Lp/usn;-><init>(JLjava/util/List;Ljava/util/List;Ljava/util/List;)V");
         putMethod(m, "mix.messageBytes", "Lp/r7;->toByteArray()[B");
         putMethod(m, "mix.bytes", "Lp/fqd;->t()[B");
         putMethod(m, "mix.failedResult", "Lp/caa1;-><init>(Lp/aaa1;)V");
@@ -86,6 +94,11 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "S0",
                 "android.graphics.drawable.GradientDrawable",
                 false);
+        putField(f, "mix.computedDefault",
+                "com.spotify.automix.esperanto.proto.EsAutomix$GetComputedTransitionsResponse", "b",
+                "com.spotify.automix.esperanto.proto.EsAutomix$GetComputedTransitionsResponse", true);
+        putField(f, "mix.trackDataValue", "p.hm40", "b", "p.np40", false);
+        putField(f, "mix.trackDataFound", "p.fm40", "b", "p.fm40", true);
         putField(f, "mix.signalId",
                 "com.spotify.player.esperanto.proto.EsSignalRequest$SignalRequest", "b", "java.lang.String", false);
         putField(f, "mix.signalArgument",
