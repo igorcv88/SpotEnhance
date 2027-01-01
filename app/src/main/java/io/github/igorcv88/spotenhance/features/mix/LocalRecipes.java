@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 final class LocalRecipes {
     private final Supplier<File> location;
     private Properties recipes;
+    private int version;
 
     /** @param location the file, or null while it is not known yet */
     LocalRecipes(Supplier<File> location) {
@@ -27,6 +28,19 @@ final class LocalRecipes {
         } catch (IOException unreadable) {
             return null;
         }
+    }
+
+    synchronized boolean isEmpty() {
+        try {
+            return load().isEmpty();
+        } catch (IOException unreadable) {
+            return true;
+        }
+    }
+
+    /** Changes with every stored change. */
+    synchronized int version() {
+        return version;
     }
 
     synchronized void put(String itemId, String recipe) throws IOException {
@@ -72,6 +86,7 @@ final class LocalRecipes {
         }
         Files.move(next.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
         recipes = changed;
+        version++;
     }
 
     private File file() throws IOException {

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -33,6 +34,7 @@ public final class MixProbeHooks {
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
     public static final String TRACK_DATA_SOURCE = "mix.trackDataSource";
+    public static final String QUEUE_SERVICE = "mix.queueService";
     public static final String OPEN_STREAM = "mix.openStream";
     public static final String STREAM_MESSAGE = "mix.streamMessage";
     public static final String OBSERVABLE_STREAM = "mix.observableStream";
@@ -70,12 +72,17 @@ public final class MixProbeHooks {
             MixPreviewProbe probe = new MixPreviewProbe(
                     line -> ModuleLog.info("Mix probe: " + line), SystemClock::elapsedRealtime);
             PlaybackLog playback = new PlaybackLog(line -> ModuleLog.info("Mix probe: " + line));
-            installed.add(hook(loader, profile, PLAYER_STATE, false, stateObserver(loader, profile, probe, playback)));
+            LocalRecipes recipes = new LocalRecipes(MixProbeHooks::recipesFile);
+            QueueTransitions transitions = new QueueTransitions(recipes::get,
+                    line -> ModuleLog.info("Mix probe: " + line));
+            QueueUpdater queue = new QueueUpdater(loader, profile, transitions, singleThread("mix-queue"));
+            installed.add(hook(loader, profile, QUEUE_SERVICE, false, queue.serviceObserver()));
+            installed.add(hook(loader, profile, PLAYER_STATE, false,
+                    stateObserver(loader, profile, probe, playback, recipes, transitions, queue)));
             installed.add(hook(loader, profile, PLAY, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, PLAY_DIRECT, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe)));
-            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line),
-                    new LocalRecipes(MixProbeHooks::recipesFile));
+            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line), recipes);
             PlaylistRefresh refresh = new PlaylistRefresh(loader, profile);
             installed.add(hook(loader, profile, OPEN_STREAM, false, refresh.openObserver()));
             installed.add(hook(loader, profile, STREAM_MESSAGE, false, refresh.messageObserver()));
@@ -86,11 +93,7 @@ public final class MixProbeHooks {
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(loader, profile, gate)));
             LocalAnalyses analyses = new LocalAnalyses(
                     uri -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri),
-                    Executors.newSingleThreadExecutor(task -> {
-                        Thread thread = new Thread(task, "mix-analysis");
-                        thread.setDaemon(true);
-                        return thread;
-                    }), line -> ModuleLog.info("Mix probe: " + line));
+                    singleThread("mix-analysis"), line -> ModuleLog.info("Mix probe: " + line));
             CatalogBeats catalog = new CatalogBeats(loader, profile);
             installed.add(hook(loader, profile, TRACK_DATA_SOURCE, false, new XC_MethodHook() {
                 @Override
@@ -119,7 +122,8 @@ public final class MixProbeHooks {
     }
 
     private static XC_MethodHook stateObserver(ClassLoader loader, ReflectionProfile profile,
-            MixPreviewProbe probe, PlaybackLog playbackLog) throws ReflectiveOperationException {
+            MixPreviewProbe probe, PlaybackLog playbackLog, LocalRecipes recipes, QueueTransitions transitions,
+            QueueUpdater queue) throws ReflectiveOperationException {
         Method uid = method(profile, "artwork.trackUid", loader);
         Method provider = method(profile, "mix.trackProvider", loader);
         Method next = method(profile, "mix.nextTracks", loader);
@@ -136,6 +140,7 @@ public final class MixProbeHooks {
         Method buffering = method(profile, "mix.isBuffering", loader);
         return new XC_MethodHook() {
             private boolean failed;
+            private String examined;
 
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
@@ -157,11 +162,30 @@ public final class MixProbeHooks {
                     }
                     playbackLog.onState((String) context.invoke(state), (Map<?, ?>) contextMetadata.invoke(state),
                             (String) revision.invoke(state), upcoming.size(), shown);
+                    updateQueue(state, current, upcoming);
                 } catch (Throwable unreadable) {
                     // States are frequent; one line is enough to explain a silent probe.
                     if (!failed) ModuleLog.error("Mix probe: player state unreadable", unreadable);
                     failed = true;
                 }
+            }
+
+            private void updateQueue(Object state, Object current, List<?> upcoming)
+                    throws ReflectiveOperationException {
+                if (upcoming.isEmpty() || !queue.ready() || recipes.isEmpty()) return;
+                // Most states only move the position; the queue needs a look when something in it changed.
+                String position = context.invoke(state) + " " + revision.invoke(state) + " " + uid.invoke(current)
+                        + " " + recipes.version();
+                synchronized (this) {
+                    if (position.equals(examined)) return;
+                    examined = position;
+                }
+                List<PlaybackLog.Track> tracks = new ArrayList<>();
+                tracks.add(describe(current));
+                for (Object item : upcoming) tracks.add(describe(item));
+                Map<Integer, Map<Object, Object>> changes = transitions.plan((String) context.invoke(state),
+                        (Map<?, ?>) contextMetadata.invoke(state), tracks);
+                if (!changes.isEmpty()) queue.send(state, (String) revision.invoke(state), upcoming, changes);
             }
 
             private PlaybackLog.Track describe(Object item) throws ReflectiveOperationException {
@@ -186,6 +210,14 @@ public final class MixProbeHooks {
                 }
             }
         };
+    }
+
+    private static ExecutorService singleThread(String name) {
+        return Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, name);
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     private static File recipesFile() {

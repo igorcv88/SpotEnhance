@@ -21,6 +21,7 @@ public final class MixHookAllowlist {
                     false),
             Map.entry("Lcom/spotify/esperanto/esperantoimpl/NativeTransport;->callStream(Ljava/lang/String;Ljava/lang/String;[B)Lio/reactivex/rxjava3/core/Observable;",
                     true),
+            Map.entry("Lp/lf30;-><init>(Lp/xto;Lp/bvj0;)V", false),
             Map.entry("Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;",
                     true),
             Map.entry("Lp/dd8;->p(Lcom/spotify/automix/esperanto/proto/EsAutomix$GetComputedTransitionsRequest;Lp/uxo;)Ljava/lang/Object;",

@@ -33,7 +33,8 @@ public final class MixHookAllowlistTest {
         assertTrue(MixHookAllowlist.isAllowed(source, false));
         assertFalse(MixHookAllowlist.isAllowed(source, true));
         for (String role : new String[] {MixProbeHooks.PLAY, MixProbeHooks.PLAY_DIRECT,
-                MixProbeHooks.OPEN_STREAM, MixProbeHooks.STREAM_MESSAGE}) {
+                MixProbeHooks.OPEN_STREAM, MixProbeHooks.STREAM_MESSAGE,
+                MixProbeHooks.QUEUE_SERVICE}) {
             assertTrue(MixHookAllowlist.isAllowed(PROFILE.methodTarget(role).descriptor(), false));
             assertFalse(MixHookAllowlist.isAllowed(PROFILE.methodTarget(role).descriptor(), true));
         }
