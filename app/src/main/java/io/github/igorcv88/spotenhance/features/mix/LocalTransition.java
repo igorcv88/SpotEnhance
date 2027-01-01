@@ -1,7 +1,6 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
 import java.io.ByteArrayOutputStream;
-import java.util.Base64;
 import java.util.function.Function;
 
 /**
@@ -31,24 +30,6 @@ final class LocalTransition {
     private static final int OVERLAP_BPM_B = 17;
 
     private LocalTransition() {}
-
-    /** Returns the addresses of both tracks of a stored {@code Transition}, null where they cannot be read. */
-    static String[] tracksOf(String recipe) {
-        String[] pair = new String[2];
-        try {
-            byte[] transition = Base64.getDecoder().decode(recipe.replace('-', '+').replace('_', '/'));
-            WireFormat.rewrite(transition, (field, overlap) -> {
-                if (field == 1) {
-                    pair[0] = WireFormat.text(overlap, OVERLAP_TRACK_A);
-                    pair[1] = WireFormat.text(overlap, OVERLAP_TRACK_B);
-                }
-                return overlap;
-            });
-        } catch (IllegalArgumentException unreadable) {
-            return new String[2];
-        }
-        return pair;
-    }
 
     /**
      * Returns the new answer, or null when it must stay as it is.

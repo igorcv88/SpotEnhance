@@ -14,8 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -54,7 +54,6 @@ public final class MixProbeHooks {
     /** Spotify's own value for "Ready". */
     private static final int PERMISSION_READY = 1;
     private static final String RECIPES_FILE = "spotenhance-mix.properties";
-    private static final String FADES_FILE = "spotenhance-mix-fades.properties";
     private static final String SURFACE = "mixprobe";
 
     private MixProbeHooks() {}
@@ -74,19 +73,14 @@ public final class MixProbeHooks {
                     line -> ModuleLog.info("Mix probe: " + line), SystemClock::elapsedRealtime);
             PlaybackLog playback = new PlaybackLog(line -> ModuleLog.info("Mix probe: " + line));
             LocalRecipes recipes = new LocalRecipes(() -> privateFile(RECIPES_FILE));
-            PreviewFades fades = new PreviewFades(new LocalRecipes(() -> privateFile(FADES_FILE)),
-                    line -> ModuleLog.info("Mix probe: " + line));
-            QueueTransitions transitions = new QueueTransitions(recipes::get, fades,
-                    line -> ModuleLog.info("Mix probe: " + line));
-            ContextUpdater updater = new ContextUpdater(loader, profile, recipes, transitions, fades,
-                    singleThread("mix-context"));
-            installed.add(hook(loader, profile, QUEUE_SERVICE, false, updater.playerObserver()));
+            PlayerLink player = new PlayerLink(loader, profile, recipes, singleThread("mix-player"));
+            installed.add(hook(loader, profile, QUEUE_SERVICE, false, player.playerObserver()));
             installed.add(hook(loader, profile, PLAYER_STATE, false,
-                    stateObserver(loader, profile, probe, playback, updater)));
+                    stateObserver(loader, profile, probe, playback, player)));
             installed.add(hook(loader, profile, PLAY, false, playObserver(loader, profile, playback)));
             installed.add(hook(loader, profile, PLAY_DIRECT, false, playObserver(loader, profile, playback)));
-            installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe)));
-            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line), recipes, fades);
+            installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe, player)));
+            LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line), recipes);
             PlaylistRefresh refresh = new PlaylistRefresh(loader, profile);
             installed.add(hook(loader, profile, OPEN_STREAM, false, refresh.openObserver()));
             installed.add(hook(loader, profile, STREAM_MESSAGE, false, refresh.messageObserver()));
@@ -126,7 +120,7 @@ public final class MixProbeHooks {
     }
 
     private static XC_MethodHook stateObserver(ClassLoader loader, ReflectionProfile profile,
-            MixPreviewProbe probe, PlaybackLog playbackLog, ContextUpdater updater) throws ReflectiveOperationException {
+            MixPreviewProbe probe, PlaybackLog playbackLog, PlayerLink player) throws ReflectiveOperationException {
         Method uid = method(profile, "artwork.trackUid", loader);
         Method provider = method(profile, "mix.trackProvider", loader);
         Method next = method(profile, "mix.nextTracks", loader);
@@ -164,7 +158,7 @@ public final class MixProbeHooks {
                     }
                     playbackLog.onState((String) context.invoke(state), (Map<?, ?>) contextMetadata.invoke(state),
                             (String) revision.invoke(state), upcoming.size(), shown);
-                    updater.onState(state, current);
+                    player.onState(state, current);
                 } catch (Throwable unreadable) {
                     // States are frequent; one line is enough to explain a silent probe.
                     if (!failed) ModuleLog.error("Mix probe: player state unreadable", unreadable);
@@ -196,8 +190,8 @@ public final class MixProbeHooks {
         };
     }
 
-    private static ExecutorService singleThread(String name) {
-        return Executors.newSingleThreadExecutor(task -> {
+    private static ScheduledExecutorService singleThread(String name) {
+        return Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, name);
             thread.setDaemon(true);
             return thread;
@@ -210,7 +204,7 @@ public final class MixProbeHooks {
     }
 
     private static XC_MethodHook signalEditor(ClassLoader loader, ReflectionProfile profile,
-            MixPreviewProbe probe) throws ReflectiveOperationException {
+            MixPreviewProbe probe, PlayerLink player) throws ReflectiveOperationException {
         Field id = profile.resolveField("mix.signalId", loader);
         Field argument = profile.resolveField("mix.signalArgument", loader);
         return new XC_MethodHook() {
@@ -220,6 +214,7 @@ public final class MixProbeHooks {
                 // A resumed coroutine passes the method again without a request.
                 if (request == null) return;
                 try {
+                    if (KeptTransition.PREVIEW_SIGNAL.equals(id.get(request))) player.transitions().onEditorPreview();
                     String swapped = probe.onSignal((String) id.get(request), (String) argument.get(request));
                     // The sender builds one request per signal, so this changes nothing else.
                     if (swapped != null) argument.set(request, swapped);

@@ -117,6 +117,16 @@ final class WireFormat {
         out.writeBytes(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(value).array());
     }
 
+    static void writeNumber(ByteArrayOutputStream out, int field, long value) {
+        writeVarint(out, (long) field << 3);
+        writeVarint(out, value);
+    }
+
+    static void writeDouble(ByteArrayOutputStream out, int field, double value) {
+        writeVarint(out, (long) field << 3 | 1);
+        out.writeBytes(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putDouble(value).array());
+    }
+
     static void writeBytes(ByteArrayOutputStream out, int field, byte[] value) {
         writeVarint(out, (long) field << 3 | 2);
         writeVarint(out, value.length);
