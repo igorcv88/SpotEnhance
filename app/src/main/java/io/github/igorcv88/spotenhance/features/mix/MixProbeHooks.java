@@ -28,6 +28,8 @@ public final class MixProbeHooks {
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
     public static final String PAGE_FAILED = "mix.pageFailed";
+    /** What Spotify's own parser uses when the mode is not given; 0 is invalid and crashes it. */
+    private static final int KEY_MODE_UNKNOWN = 3;
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
@@ -220,6 +222,8 @@ public final class MixProbeHooks {
                                 + (data != null ? ", supplied" : ""));
                     }
                     if (data == null) return;
+                    // Spotify hashes these on its main thread, where an invalid value would end the app.
+                    data.hashCode();
                     param.setResult(result.newInstance(uri, data, status.newInstance(true, found)));
                 } catch (Throwable failure) {
                     ModuleLog.error("Mix probe: track data left unchanged", failure);
@@ -238,7 +242,7 @@ public final class MixProbeHooks {
                     return identity.newInstance(LocalUris.title(uri), "", "", artists, null, List.of());
                 }
                 // The editor refuses to open without these two, but accepts them as unknown.
-                if (wanted == tempo.getDeclaringClass()) return tempo.newInstance(0d, "", 0, key.newInstance("", ""));
+                if (wanted == tempo.getDeclaringClass()) return tempo.newInstance(0d, "", KEY_MODE_UNKNOWN, key.newInstance("", ""));
                 if (wanted == cover.getDeclaringClass()) {
                     return cover.newInstance(images.newInstance(List.of(), null, 1), null, null, null, null, null);
                 }
