@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -24,6 +25,7 @@ import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
 import io.github.igorcv88.spotenhance.bootstrap.MixHookAllowlist;
 import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
+import io.github.igorcv88.spotenhance.telemetry.ThreadReport;
 
 /** Installs the hooks behind {@link MixPreviewProbe} and {@link LocalMixGate}; either all are active or none is. */
 public final class MixProbeHooks {
@@ -276,9 +278,14 @@ public final class MixProbeHooks {
 
             private TrackBeats beats(String uri) {
                 long wait = Looper.myLooper() == Looper.getMainLooper() ? 0 : BEATS_WAIT_MS;
+                ScheduledFuture<?> watch = ThreadReport.watch("computed transition");
+                long start = SystemClock.elapsedRealtime();
                 TrackBeats beats = LocalUris.isLocal(uri)
                         ? TrackBeats.of(analyses.get(uri, ANALYSIS_WAIT_MS * wait / BEATS_WAIT_MS))
                         : catalog.get(uri, wait);
+                watch.cancel(false);
+                ModuleLog.info("Mix probe: beats held " + Thread.currentThread().getName() + " for "
+                        + (SystemClock.elapsedRealtime() - start) + " ms");
                 ModuleLog.info("Mix probe: beats of the " + (LocalUris.isLocal(uri) ? "local" : "catalog") + " track: "
                         + (beats == null ? "unknown" : beats.bpm() + " bpm, " + beats.downbeatsMs().length
                         + " bars, music until " + Math.round(beats.endMs()) + " ms"));
@@ -363,7 +370,18 @@ public final class MixProbeHooks {
 
             private TrackAnalysis analysis(String uri) {
                 boolean mainThread = Looper.myLooper() == Looper.getMainLooper();
-                return analyses.get(uri, mainThread ? 0 : ANALYSIS_WAIT_MS);
+                ScheduledFuture<?> watch = ThreadReport.watch("local track data");
+                long start = SystemClock.elapsedRealtime();
+                try {
+                    return analyses.get(uri, mainThread ? 0 : ANALYSIS_WAIT_MS);
+                } finally {
+                    watch.cancel(false);
+                    long waited = SystemClock.elapsedRealtime() - start;
+                    if (waited > 50) {
+                        ModuleLog.info("Mix probe: track data held " + Thread.currentThread().getName() + " for "
+                                + waited + " ms");
+                    }
+                }
             }
 
             private Object localData(Class<?> wanted, String uri) throws ReflectiveOperationException {

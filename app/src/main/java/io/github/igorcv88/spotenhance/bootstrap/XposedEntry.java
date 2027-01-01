@@ -20,6 +20,7 @@ import io.github.igorcv88.spotenhance.compat.TargetResolver;
 import io.github.igorcv88.spotenhance.settings.ConfigTransport;
 import io.github.igorcv88.spotenhance.telemetry.FrameMetrics;
 import io.github.igorcv88.spotenhance.telemetry.LifecycleMetrics;
+import io.github.igorcv88.spotenhance.telemetry.ThreadReport;
 
 /**
  * Xposed API 82 entry point.
@@ -87,6 +88,7 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             }
             ConfigSnapshot config = ConfigTransport.loadInHost(context);
             FrameMetrics.setDiagnosticsEnabled(config.diagnosticsEnabled);
+            ThreadReport.install(application);
             if (config.isMixLocalProbeEnabled()) {
                 MixProbeHooks.install(classLoader, resolution.profile(), health);
                 HostSearch.install(application, classLoader, resolution.profile());
