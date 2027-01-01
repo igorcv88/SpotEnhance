@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Host resource entry names, declared only so debug unit tests can tag stand-in views. -->
+    <item name="now_playing_bar_layout" type="id" />
+    <item name="now_playing_mini_container" type="id" />
+    <item name="navigation_bar" type="id" />
+    <item name="app_bar_layout" type="id" />
+    <item name="toolbar" type="id" />
+    <item name="bottom_sheet_container" type="id" />
+    <item name="design_bottom_sheet" type="id" />
+    <item name="queue_sheet" type="id" />
+    <item name="queue_controls_content_area" type="id" />
+    <item name="lyrics_element" type="id" />
+    <item name="browse_app_bar" type="id" />
+    <item name="app_bar" type="id" />
+    <item name="toolbar_wrapper" type="id" />
+    <item name="search_field_root" type="id" />
+    <item name="revised_template_sticky_header" type="id" />
+    <item name="revised_template_overlay_footer" type="id" />
+    <item name="playback_controls_container" type="id" />
+</resources>

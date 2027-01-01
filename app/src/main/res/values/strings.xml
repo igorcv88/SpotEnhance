@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">SpotEnhance</string>
+    <string name="xposed_description">Cosmetic-only AGSL optical glass module for official Spotify (Android 13+)</string>
+    <string name="optical_lab_title">SpotEnhance Optical Lab</string>
+</resources>

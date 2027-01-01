@@ -1,0 +1,291 @@
+package io.github.igorcv88.spotenhance.features.sheets;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowManager;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
+import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
+import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
+import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
+import io.github.igorcv88.spotenhance.host.OriginalStateStore;
+import io.github.igorcv88.spotenhance.host.SurfaceDecorator;
+import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
+
+/**
+ * Restyles bottom sheets, context menus, queue chrome and the lyrics card in any host window.
+ * Only backgrounds change, so dragging, dismissal, IME handling, hit-testing and accessibility
+ * stay with the host. Dialog windows additionally get compositor blur when the system allows it.
+ *
+ * <p>Ids come from the {@code 9.1.94.1929} resources. Lyrics and menus the host draws with
+ * Compose are not reachable and stay native.</p>
+ */
+public final class SheetChrome implements PageLifecycle.Listener {
+    public static final String SHEETS = "sheet";
+    public static final String LYRICS = "lyrics";
+
+    private static final float SHEET_RADIUS_DP = 16f;
+    private static final float CARD_RADIUS_DP = 12f;
+    private static final float BLUR_RADIUS_DP = 24f;
+    private static final int OPAQUE_ALPHA = 0xF0;
+    private static final int LYRICS_CARD_COLOR = 0x33000000;
+
+    private enum Shape { SHEET, FLAT, CARD }
+
+    private static final Map<String, Shape> SHEET_IDS = new LinkedHashMap<>();
+
+    static {
+        SHEET_IDS.put("bottom_sheet_container", Shape.SHEET);
+        SHEET_IDS.put("design_bottom_sheet", Shape.SHEET);
+        SHEET_IDS.put("bottom_sheet_root", Shape.SHEET);
+        SHEET_IDS.put("bottom_sheet", Shape.SHEET);
+        SHEET_IDS.put("queue_sheet", Shape.SHEET);
+        SHEET_IDS.put("queue_controls_content_area", Shape.FLAT);
+        SHEET_IDS.put("queue_header_container", Shape.FLAT);
+    }
+
+    private final ConfigSnapshot config;
+    private final FeatureHealth health;
+    private final Predicate<Context> crossWindowBlur;
+    private final Map<View, WindowSession> windows = new IdentityHashMap<>();
+
+    public SheetChrome(ConfigSnapshot config, FeatureHealth health) {
+        this(config, health, context -> {
+            WindowManager manager = context.getSystemService(WindowManager.class);
+            return manager != null && manager.isCrossWindowBlurEnabled();
+        });
+    }
+
+    SheetChrome(ConfigSnapshot config, FeatureHealth health, Predicate<Context> crossWindowBlur) {
+        this.config = config;
+        this.health = health;
+        this.crossWindowBlur = crossWindowBlur;
+    }
+
+    @Override
+    public void onActivityResumed(Activity activity) {
+        attach(activity.getWindow(), activity, false);
+    }
+
+    @Override
+    public void onActivityStopped(Activity activity) {
+        Window window = activity.getWindow();
+        if (window != null) release(window.peekDecorView());
+    }
+
+    @Override
+    public void onActivityDestroyed(Activity activity) {
+        onActivityStopped(activity);
+    }
+
+    /** Dialogs have their own window; it is released when the window detaches. */
+    public void onDialogShown(Dialog dialog) {
+        if (dialog != null) attach(dialog.getWindow(), dialog.getContext(), true);
+    }
+
+    int windowCount() {
+        return windows.size();
+    }
+
+    /** A dialog dismissed before its first frame never reports a detach. */
+    private void releaseRemovedDialogs() {
+        for (Map.Entry<View, WindowSession> entry : new ArrayList<>(windows.entrySet())) {
+            if (entry.getValue().dialog && entry.getKey().getParent() == null) {
+                release(entry.getKey());
+            }
+        }
+    }
+
+    private void attach(Window window, Context context, boolean dialog) {
+        if (window == null || !(config.isSurfaceEnabled(SHEETS) || config.isSurfaceEnabled(LYRICS))) {
+            return;
+        }
+        releaseRemovedDialogs();
+        View decor = window.getDecorView();
+        WindowSession session = windows.get(decor);
+        if (session == null) {
+            session = new WindowSession(window, decor, context, dialog);
+            windows.put(decor, session);
+            decor.addOnAttachStateChangeListener(session);
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(session);
+        }
+        session.onGlobalLayout();
+    }
+
+    private void release(View decor) {
+        WindowSession session = decor == null ? null : windows.remove(decor);
+        if (session != null) session.close(false);
+    }
+
+    private final class WindowSession implements ViewTreeObserver.OnGlobalLayoutListener,
+            View.OnAttachStateChangeListener {
+        private final Window window;
+        private final View decor;
+        private final Context context;
+        private final boolean dialog;
+        private final OriginalStateStore store = new OriginalStateStore();
+        private final Map<View, SheetDrawable> styled = new IdentityHashMap<>();
+        private boolean blurred;
+        private int savedBlurRadius;
+        private boolean hadBlurFlag;
+
+        WindowSession(Window window, View decor, Context context, boolean dialog) {
+            this.window = window;
+            this.decor = decor;
+            this.context = context;
+            this.dialog = dialog;
+        }
+
+        @Override
+        public void onGlobalLayout() {
+            try {
+                sync();
+            } catch (Throwable failure) {
+                ModuleLog.error("Sheet styling failed; restoring the window", failure);
+                release(decor);
+            }
+        }
+
+        @Override
+        public void onViewAttachedToWindow(View v) {}
+
+        @Override
+        public void onViewDetachedFromWindow(View v) {
+            if (windows.remove(decor) == this) close(true);
+        }
+
+        private void sync() {
+            Map<Integer, Shape> byId = new LinkedHashMap<>();
+            if (config.isSurfaceEnabled(SHEETS)) {
+                for (Map.Entry<String, Shape> entry : SHEET_IDS.entrySet()) {
+                    put(byId, entry.getKey(), entry.getValue());
+                }
+            }
+            if (config.isSurfaceEnabled(LYRICS)) {
+                put(byId, "lyrics_element", Shape.CARD);
+            }
+            Map<View, Shape> wanted = new LinkedHashMap<>();
+            if (!byId.isEmpty()) collect(decor, byId, wanted);
+
+            for (View view : new ArrayList<>(styled.keySet())) {
+                if (!wanted.containsKey(view)) {
+                    styled.remove(view);
+                    store.restore(view);
+                }
+            }
+            boolean blur = dialog && crossWindowBlur.test(context);
+            for (Map.Entry<View, Shape> entry : wanted.entrySet()) {
+                style(entry.getKey(), entry.getValue());
+            }
+            boolean sheetStyled = styled.keySet().stream()
+                    .anyMatch(view -> wanted.get(view) == Shape.SHEET);
+            setBlur(blur && sheetStyled, true);
+        }
+
+        private void put(Map<Integer, Shape> byId, String name, Shape shape) {
+            int id = ViewTreeAdapter.identifierOf(decor, name);
+            if (id != 0) byId.put(id, shape);
+        }
+
+        private void style(View view, Shape shape) {
+            SheetDrawable current = styled.get(view);
+            Drawable background = view.getBackground();
+            if (current != null && background == current) return;
+            Integer nativeColor = solidColor(background);
+            boolean painted = nativeColor != null && (nativeColor >>> 24) != 0;
+            int color;
+            if (shape == Shape.CARD) {
+                // The host's own lyrics colour wins; only an unpainted card gets one.
+                if (painted) color = nativeColor;
+                else if (background == null || nativeColor != null) color = LYRICS_CARD_COLOR;
+                else return;
+            } else {
+                if (!painted) return;
+                color = (nativeColor & 0x00FFFFFF) | (OPAQUE_ALPHA << 24);
+            }
+            float density = view.getResources().getDisplayMetrics().density;
+            float top = shape == Shape.SHEET ? SHEET_RADIUS_DP * density
+                    : shape == Shape.CARD ? CARD_RADIUS_DP * density : 0f;
+            float bottom = shape == Shape.CARD ? top : 0f;
+            SheetDrawable drawable = new SheetDrawable(color, top, bottom, density);
+            styled.put(view, drawable);
+            store.decorate(view, drawable);
+            health.recordAttach(shape == Shape.CARD ? LYRICS : SHEETS);
+        }
+
+        private void collect(View view, Map<Integer, Shape> byId, Map<View, Shape> out) {
+            if (view.getVisibility() != View.VISIBLE) return;
+            Shape shape = byId.get(view.getId());
+            // A card with no height is an empty stub: draw nothing until the host fills it.
+            if (shape != null && (shape != Shape.CARD || view.getHeight() > 0)) {
+                out.put(view, shape);
+            }
+            if (!(view instanceof ViewGroup group)
+                    || SurfaceDecorator.holdsRecycledContent(view)) {
+                return;
+            }
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collect(group.getChildAt(i), byId, out);
+            }
+        }
+
+        /**
+         * @param notify push the attributes to the window manager; off while the window is being
+         *               removed, where only the values kept for a later show need resetting
+         */
+        private void setBlur(boolean enable, boolean notify) {
+            if (enable == blurred) return;
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            if (enable) {
+                hadBlurFlag = (attributes.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
+                savedBlurRadius = attributes.getBlurBehindRadius();
+                attributes.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                attributes.setBlurBehindRadius(
+                        Math.round(BLUR_RADIUS_DP * context.getResources().getDisplayMetrics().density));
+            } else {
+                if (!hadBlurFlag) attributes.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                attributes.setBlurBehindRadius(savedBlurRadius);
+            }
+            blurred = enable;
+            if (notify) window.setAttributes(attributes);
+        }
+
+        void close(boolean detaching) {
+            decor.removeOnAttachStateChangeListener(this);
+            ViewTreeObserver tree = decor.getViewTreeObserver();
+            if (tree.isAlive()) tree.removeOnGlobalLayoutListener(this);
+            styled.clear();
+            store.restoreAll();
+            setBlur(false, !detaching);
+        }
+    }
+
+    /** The single colour a background paints, or {@code null} when it cannot be known. */
+    private static Integer solidColor(Drawable drawable) {
+        if (drawable instanceof ColorDrawable color) return color.getColor();
+        if (drawable instanceof GradientDrawable shape) {
+            return shape.getColor() == null ? null : shape.getColor().getDefaultColor();
+        }
+        if (drawable instanceof InsetDrawable inset) return solidColor(inset.getDrawable());
+        if (drawable instanceof LayerDrawable layers && layers.getNumberOfLayers() > 0) {
+            return solidColor(layers.getDrawable(0));
+        }
+        return null;
+    }
+}

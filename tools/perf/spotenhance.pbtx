@@ -1,0 +1,16 @@
+# 20 s of frame timeline, app trace sections and thermal state.
+duration_ms: 20000
+buffers { size_kb: 65536 fill_policy: DISCARD }
+data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "ftrace/print"
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+      atrace_apps: "com.spotify.music"
+    }
+  }
+}
+data_sources { config { name: "linux.process_stats" process_stats_config { proc_stats_poll_ms: 1000 } } }

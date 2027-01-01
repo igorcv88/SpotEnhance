@@ -1,0 +1,243 @@
+package io.github.igorcv88.spotenhance.features.sheets;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Looper;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
+
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+
+import java.util.concurrent.atomic.AtomicInteger;
+
+import io.github.igorcv88.spotenhance.R;
+import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
+import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
+
+@RunWith(RobolectricTestRunner.class)
+public final class SheetChromeTest {
+    private static final ConfigSnapshot ON =
+            ConfigSnapshot.bootstrapDefault().toBuilder().effectsEnabled(true).build();
+
+    private Activity activity;
+    private FrameLayout root;
+    private boolean blurSupported;
+
+    @Before
+    public void setUp() {
+        activity = Robolectric.buildActivity(Activity.class).setup().get();
+        root = new FrameLayout(activity);
+        activity.setContentView(root);
+    }
+
+    private SheetChrome chrome(ConfigSnapshot config) {
+        return new SheetChrome(config, new FeatureHealth(), context -> blurSupported);
+    }
+
+    private FrameLayout add(android.view.ViewGroup parent, int id, Drawable background) {
+        FrameLayout view = new FrameLayout(parent.getContext());
+        view.setId(id);
+        view.setBackground(background);
+        parent.addView(view, new FrameLayout.LayoutParams(1080, 900));
+        return view;
+    }
+
+    private static GradientDrawable shape(int color) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        return shape;
+    }
+
+    private void layout(View view) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, 1080, 2400);
+    }
+
+    @Test
+    public void sheetKeepsColourOutlineChildrenAndClicksThenRestoresOnStop() {
+        Drawable nativeBackground = shape(0xFF282828);
+        FrameLayout sheet = add(root, R.id.bottom_sheet_container, nativeBackground);
+        Button item = new Button(activity);
+        item.setContentDescription("Add to queue");
+        AtomicInteger clicks = new AtomicInteger();
+        item.setOnClickListener(v -> clicks.incrementAndGet());
+        sheet.addView(item);
+        sheet.setPadding(3, 5, 7, 11);
+        layout(root);
+
+        SheetChrome chrome = chrome(ON);
+        chrome.onActivityResumed(activity);
+
+        SheetDrawable glass = (SheetDrawable) sheet.getBackground();
+        assertEquals(0x282828, glass.fillColor() & 0xFFFFFF);
+        assertTrue("text stays readable over whatever is behind",
+                Color.alpha(glass.fillColor()) >= 0xEB);
+        Outline outline = new Outline();
+        glass.setBounds(0, 0, 1080, 900);
+        glass.getOutline(outline);
+        assertFalse(outline.isEmpty());
+        assertEquals(1, sheet.getChildCount());
+        assertEquals("Add to queue", item.getContentDescription().toString());
+        assertTrue(item.performClick());
+        assertEquals(5, sheet.getPaddingTop());
+
+        chrome.onActivityStopped(activity);
+        assertSame(nativeBackground, sheet.getBackground());
+        assertEquals(11, sheet.getPaddingBottom());
+    }
+
+    @Test
+    public void dialogSheetGetsCompositorBlurAndIsRestoredWhenDismissed() {
+        blurSupported = true;
+        Dialog dialog = new Dialog(activity);
+        FrameLayout content = new FrameLayout(dialog.getContext());
+        dialog.setContentView(content);
+        Drawable nativeBackground = new ColorDrawable(0xFF1F1F1F);
+        FrameLayout sheet = add(content, R.id.design_bottom_sheet, nativeBackground);
+        dialog.show();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        int flags = dialog.getWindow().getAttributes().flags;
+
+        SheetChrome chrome = chrome(ON);
+        chrome.onDialogShown(dialog);
+        layout(dialog.getWindow().getDecorView());
+        dialog.getWindow().getDecorView().getViewTreeObserver().dispatchOnGlobalLayout();
+
+        assertTrue(sheet.getBackground() instanceof SheetDrawable);
+        WindowManager.LayoutParams attrs = dialog.getWindow().getAttributes();
+        assertNotEquals(0, attrs.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        assertTrue(attrs.getBlurBehindRadius() > 0);
+
+        dialog.dismiss();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertSame(nativeBackground, sheet.getBackground());
+        assertEquals(flags, dialog.getWindow().getAttributes().flags);
+        assertEquals(0, chrome.windowCount());
+    }
+
+    @Test
+    public void queueSheetAndItsControlsAreStyledButListRowsAreNot() {
+        FrameLayout queue = add(root, R.id.queue_sheet, shape(0xFF121212));
+        FrameLayout controls = add(queue, R.id.queue_controls_content_area,
+                new ColorDrawable(0xFF121212));
+        RecyclerView list = new RecyclerView(activity);
+        queue.addView(list, new FrameLayout.LayoutParams(1080, 400));
+        Drawable row = new ColorDrawable(0xFF121212);
+        FrameLayout rowView = add(list, R.id.bottom_sheet_container, row);
+        layout(root);
+
+        chrome(ON).onActivityResumed(activity);
+
+        assertTrue(queue.getBackground() instanceof SheetDrawable);
+        assertTrue(controls.getBackground() instanceof SheetDrawable);
+        assertSame(row, rowView.getBackground());
+    }
+
+    @Test
+    public void unreadableOrTransparentSheetBackgroundsStayNative() {
+        Drawable custom = new Drawable() {
+            @Override public void draw(android.graphics.Canvas canvas) {}
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
+            @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
+        };
+        FrameLayout unknown = add(root, R.id.bottom_sheet_container, custom);
+        FrameLayout clear = add(root, R.id.design_bottom_sheet, new ColorDrawable(0));
+        layout(root);
+
+        chrome(ON).onActivityResumed(activity);
+
+        assertSame(custom, unknown.getBackground());
+        assertFalse(clear.getBackground() instanceof SheetDrawable);
+    }
+
+    @Test
+    public void lyricsCardAppearsOnlyAroundLyricsTheHostShowsAndHasItsOwnSwitch() {
+        FrameLayout lyrics = new FrameLayout(activity);
+        lyrics.setId(R.id.lyrics_element);
+        root.addView(lyrics, new FrameLayout.LayoutParams(1080, 0));
+        layout(root);
+        SheetChrome chrome = chrome(ON);
+        chrome.onActivityResumed(activity);
+        assertEquals(null, lyrics.getBackground());
+
+        lyrics.getLayoutParams().height = 200;
+        lyrics.requestLayout();
+        layout(root);
+        activity.getWindow().getDecorView().getViewTreeObserver().dispatchOnGlobalLayout();
+        assertTrue(lyrics.getBackground() instanceof SheetDrawable);
+        chrome.onActivityStopped(activity);
+        assertEquals(null, lyrics.getBackground());
+
+        chrome(ON.toBuilder().lyricsStyle(false).build()).onActivityResumed(activity);
+        assertEquals(null, lyrics.getBackground());
+    }
+
+    @Test
+    public void sheetSwitchOffLeavesSheetsNative() {
+        Drawable nativeBackground = shape(0xFF282828);
+        FrameLayout sheet = add(root, R.id.bottom_sheet_container, nativeBackground);
+        layout(root);
+
+        chrome(ON.toBuilder().sheetGlass(false).build()).onActivityResumed(activity);
+
+        assertSame(nativeBackground, sheet.getBackground());
+    }
+
+    @Test
+    public void lyricsCardKeepsAColourTheHostChose() {
+        FrameLayout lyrics = add(root, R.id.lyrics_element, new ColorDrawable(0xFF7A3B10));
+        layout(root);
+
+        chrome(ON).onActivityResumed(activity);
+
+        assertEquals(0xFF7A3B10, ((SheetDrawable) lyrics.getBackground()).fillColor());
+    }
+
+    @Test
+    public void sheetOutlineKeepsSquareBottomCorners() {
+        FrameLayout sheet = add(root, R.id.bottom_sheet_container, shape(0xFF282828));
+        layout(root);
+        chrome(ON).onActivityResumed(activity);
+
+        Outline outline = new Outline();
+        sheet.getBackground().setBounds(0, 0, 1080, 900);
+        sheet.getBackground().getOutline(outline);
+        android.graphics.Rect rect = new android.graphics.Rect();
+        assertTrue(outline.getRect(rect));
+        assertTrue("rounded bottom edge falls outside the view", rect.bottom > 900);
+    }
+
+    @Test
+    public void dialogThatNeverReachedTheScreenIsNotRetained() {
+        SheetChrome chrome = chrome(ON);
+        chrome.onDialogShown(new Dialog(activity));
+        Dialog shown = new Dialog(activity);
+        shown.show();
+
+        chrome.onDialogShown(shown);
+
+        assertEquals(1, chrome.windowCount());
+    }
+}

@@ -1,0 +1,34 @@
+# SpotEnhance — Allowlist Estrita de Hooks Cosméticos
+
+O **SpotEnhance** é um módulo LSPosed **exclusivamente estético** para o cliente oficial `com.spotify.music`. Nenhum hook não cosmético pode ser registrado, nem mesmo desativado por padrão.
+
+## 1. Regras Globais de Escopo e Processo
+
+1. **Pacote único:** `com.spotify.music` declarado em `res/values/arrays.xml` (`xposed_scope`).
+2. **Processo único:** apenas o processo principal de UI (`processName.equals("com.spotify.music")`). Processos auxiliares (`:service`, `:crash`, etc.) são ignorados imediatamente antes de qualquer hook.
+3. **Zero rede:** o APK do módulo não declara `android.permission.INTERNET` nem realiza conexões HTTP/socket dentro do processo hospedeiro.
+4. **Fail-closed por versão:** versões do Spotify sem perfil estático verificado em `TargetResolver` não registram nenhum hook de superfície, mantendo 100% da UI original.
+5. **Kill switches e restauração:** cada superfície possui kill switch individual além da chave geral; qualquer exceção restaura o estado original via `OriginalStateStore` e registra fallback sanitizado em `FeatureHealth`.
+
+## 2. Superfícies e Alvos Permitidos (`CosmeticHookAllowlist`)
+
+| Superfície | Alvos Permitidos | Natureza da Intervenção |
+|---|---|---|
+| **Bootstrap / Ciclo de Vida** | `android.app.Application#attach(Context)`, `ActivityLifecycleCallbacks` (`SpotifyMainActivity`, `NowPlayingActivity`) | Inicialização única, rastreamento de janela/ciclo de vida e imersão reversível via `WindowInsetsController`. |
+| **Bottom Navigation Chrome (PR B)** | `com.spotify.mainlayout.ui.view.gradient.MainLayoutGradientView`, container de `id/navigation_bar` / `id/navigation_bar_wrapper` | Separação do scrim de legibilidade nativo e composição de lente AGSL sobre `RenderNode` local sem ocultar ou reordenar abas (preserva `Create`, `Premium`, `Home`, `Search`, `Library`). |
+| **Mini-Player Bar (PR B)** | `com.spotify.mainlayout.ui.view.containers.MainLayoutContentContainerView`, `id/now_playing_bar_layout`, `id/now_playing_mini_container`, `id/now_playing_view_container` | Substituição reversível do fundo sólido por superfície óptica refrativa com preservação integral de botões, carrossel, barra de progresso, acessibilidade e fallback quando `VideoSurfaceView` estiver visível. |
+| **Expanded Now Playing & Transições Visuais (PR C)** | `com.spotify.nowplaying.uiusecases.overlay.OverlayHidingGradientBackgroundView`, `com.spotify.nowplaying.scroll.view.PeekScrollView`, `com.spotify.betamax.player.VideoSurfaceView` (leitura de presença), `android.widget.ImageView#setImageDrawable` em `id/music_container` / `id/cover_art_container`, e `afterHookedMethod` **somente-leitura** em `AutoValue_PlayerState$Builder#build()` | Imersão por `WindowInsets`, decoração de vidro nos controles/header/footer, crossfade visual de `Drawable` já entregue pelo host (180–320 ms, respeitando animator scale) e extração local limitada de paleta sem reter modelos de player nem alterar vídeo/Canvas. |
+
+Cabeçalhos de página (PR D, superfície `header`) não registram hooks: são localizados por id de recurso na árvore de Views da `SpotifyMainActivity` e só têm o fundo substituído.
+
+Sheets, fila e letras (PR E, superfícies `sheet` e `lyrics`) registram um único hook pós-execução em `android.app.Dialog#show`, que só lê a janela do diálogo e substitui fundos identificados por id. Nada é alterado em toque, foco, IME ou acessibilidade.
+
+## 3. Domínios Terminantemente Proibidos (Hard-Blocked)
+
+`CosmeticHookAllowlist` bloqueia em código (com verificação por testes unitários) qualquer tentativa de registro sobre:
+
+- **Autenticação, Conta e Integridade:** `auth`, `login`, `oauth`, `token`, `credential`, `integrity`, `attestation`, `rootchecker`.
+- **Plano, Entitlement e Anúncios:** `entitlement`, `productstate`, `premium`, `subscription`, `adsmode`, `ads`.
+- **Rede, Transporte e RPC Interno:** `okhttp`, `retrofit`, `http`, `socket`, `cosmos`, `esperanto`, `spclient`.
+- **DRM, Criptografia e Cache Protegido:** `drm`, `widevine`, `mediadrm`, `cipher`, `crypto`, `offlinecache`.
+- **Áudio, Decodificação, Fila e Controle de Reprodução:** `exoplayer`, `media3.exoplayer`, `audiotrack`, `decoder`, `automix`, `playlistmixing`, comandos de seek/skip/play/pause ou mutação de argumentos/retorno de `PlayerState`.
