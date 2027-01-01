@@ -102,6 +102,16 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lio/reactivex/rxjava3/core/Observable;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
         putMethod(m, "mix.dispose", "Lio/reactivex/rxjava3/disposables/Disposable;->dispose()V");
         putMethod(m, "mix.readAnswer", "Lp/im40;->a(Ljava/lang/Class;Ljava/lang/String;)Lp/hm40;");
+        putMethod(m, "mix.openStream",
+                "Lcom/spotify/esperanto/esperantoimpl/NativeCoroutineTransport$callStream$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;");
+        putMethod(m, "mix.streamMessage",
+                "Lcom/spotify/esperanto/esperantoimpl/NativeCoroutineTransport$callStream$1$callback$1;->send([B)V");
+        putMethod(m, "mix.observableStream",
+                "Lcom/spotify/esperanto/esperantoimpl/NativeTransport;->callStream(Ljava/lang/String;Ljava/lang/String;[B)Lio/reactivex/rxjava3/core/Observable;");
+        putMethod(m, "mix.combineLatest",
+                "Lio/reactivex/rxjava3/core/Observable;->combineLatest(Lio/reactivex/rxjava3/core/ObservableSource;Lio/reactivex/rxjava3/core/ObservableSource;Lio/reactivex/rxjava3/functions/BiFunction;)Lio/reactivex/rxjava3/core/Observable;");
+        putMethod(m, "mix.trigger", "Lio/reactivex/rxjava3/subjects/BehaviorSubject;-><init>(Ljava/lang/Object;)V");
+        putMethod(m, "mix.fireTrigger", "Lio/reactivex/rxjava3/subjects/BehaviorSubject;->onNext(Ljava/lang/Object;)V");
         putMethod(m, "mix.itemPermission", "Lp/fng1;-><init>(ILjava/lang/String;[B)V");
         putMethod(m, "mix.verifySave",
                 "Lp/xkl1;->Q(Ljava/lang/String;Ljava/lang/String;Lp/uxo;)Ljava/lang/Object;");
@@ -143,6 +153,11 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putField(f, "mix.waveformLow", "p.n3n1", "c", "java.util.ArrayList", false);
         putField(f, "mix.waveformMid", "p.n3n1", "d", "java.util.ArrayList", false);
         putField(f, "mix.waveformValue", "p.urp1", "a", "byte", false);
+        putField(f, "mix.streamService", "com.spotify.esperanto.esperantoimpl.NativeCoroutineTransport$callStream$1", "$service", "java.lang.String", false);
+        putField(f, "mix.streamMethod", "com.spotify.esperanto.esperantoimpl.NativeCoroutineTransport$callStream$1", "$method", "java.lang.String", false);
+        putField(f, "mix.streamScope", "com.spotify.esperanto.esperantoimpl.NativeCoroutineTransport$callStream$1", "L$0", "java.lang.Object", false);
+        putField(f, "mix.receiverScope",
+                "com.spotify.esperanto.esperantoimpl.NativeCoroutineTransport$callStream$1$callback$1", "$$this$callbackFlow", "p.at31", false);
         putField(f, "mix.permissionName", "p.fng1", "a", "java.lang.String", false);
         putField(f, "mix.unit", "p.vbq1", "a", "p.vbq1", true);
         putField(f, "mix.signalId",

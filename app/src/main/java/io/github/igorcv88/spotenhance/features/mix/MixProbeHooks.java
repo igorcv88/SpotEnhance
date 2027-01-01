@@ -33,6 +33,9 @@ public final class MixProbeHooks {
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
     public static final String TRACK_DATA_SOURCE = "mix.trackDataSource";
+    public static final String OPEN_STREAM = "mix.openStream";
+    public static final String STREAM_MESSAGE = "mix.streamMessage";
+    public static final String OBSERVABLE_STREAM = "mix.observableStream";
     public static final String VERIFY_SAVE = "mix.verifySave";
     public static final String PLAY = "mix.play";
     public static final String PLAY_DIRECT = "mix.playDirect";
@@ -73,8 +76,12 @@ public final class MixProbeHooks {
             installed.add(hook(loader, profile, SEND_SIGNAL, true, signalEditor(loader, profile, probe)));
             LocalMixGate gate = new LocalMixGate(line -> ModuleLog.info("Mix probe: " + line),
                     new LocalRecipes(MixProbeHooks::recipesFile));
+            PlaylistRefresh refresh = new PlaylistRefresh(loader, profile);
+            installed.add(hook(loader, profile, OPEN_STREAM, false, refresh.openObserver()));
+            installed.add(hook(loader, profile, STREAM_MESSAGE, false, refresh.messageObserver()));
+            installed.add(hook(loader, profile, OBSERVABLE_STREAM, true, refresh.streamExtender()));
             // The save guard goes first: the editor must never open for a local pair without it.
-            installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
+            installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate, refresh)));
             installed.add(hook(loader, profile, VERIFY_SAVE, true, saveVerifier(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(loader, profile, gate)));
             LocalAnalyses analyses = new LocalAnalyses(
@@ -417,7 +424,8 @@ public final class MixProbeHooks {
         };
     }
 
-    private static XC_MethodHook saveGuard(ClassLoader loader, ReflectionProfile profile, LocalMixGate gate)
+    private static XC_MethodHook saveGuard(ClassLoader loader, ReflectionProfile profile, LocalMixGate gate,
+            PlaylistRefresh refresh)
             throws ReflectiveOperationException {
         Method bytes = method(profile, "mix.bytes", loader);
         Constructor<?> failed = (Constructor<?>) profile.resolveMethod("mix.failedResult", loader);
@@ -432,7 +440,10 @@ public final class MixProbeHooks {
                 // Spotify's own result types; the callers only look at success or failure.
                 switch (gate.save(signal, (String) param.args[1],
                         payload == null ? null : (byte[]) bytes.invoke(payload))) {
-                    case KEPT -> param.setResult(succeeded.newInstance(List.of()));
+                    case KEPT -> {
+                        param.setResult(succeeded.newInstance(List.of()));
+                        refresh.refresh();
+                    }
                     case FAILED -> param.setResult(failed.newInstance(reason.newInstance("Not saved: local track", -1)));
                     case PASS_ON -> { }
                 }
