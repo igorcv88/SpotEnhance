@@ -2,6 +2,7 @@ package io.github.igorcv88.spotenhance.bootstrap;
 
 import android.app.Application;
 import android.app.Dialog;
+import io.github.igorcv88.spotenhance.features.mix.MixProbeHooks;
 import io.github.igorcv88.spotenhance.features.sheets.SheetChrome;
 import io.github.igorcv88.spotenhance.features.nowplaying.ExpandedNowPlayingController;
 import android.content.Context;
@@ -85,6 +86,9 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             }
             ConfigSnapshot config = ConfigTransport.loadInHost(context);
             FrameMetrics.setDiagnosticsEnabled(config.diagnosticsEnabled);
+            if (config.isMixLocalProbeEnabled()) {
+                MixProbeHooks.install(classLoader, resolution.profile(), health);
+            }
             if (!config.enabled || !config.effectsEnabled) {
                 ModuleLog.info("Bootstrap attached (profile=" + identity.versionName
                         + ", effectsEnabled=" + config.effectsEnabled + "); Spotify UI unaltered.");

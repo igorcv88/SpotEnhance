@@ -81,6 +81,9 @@ public final class MainActivity extends Activity {
         container.addView(buildToggle("Local Perfetto / frame diagnostics", current.diagnosticsEnabled,
                 checked -> update(current.toBuilder().diagnosticsEnabled(checked).build())));
 
+        container.addView(buildToggle("Test: play the last local track in Mix previews", current.mixLocalProbe,
+                checked -> update(current.toBuilder().mixLocalProbe(checked).build())));
+
         Button openLab = new Button(this);
         openLab.setText("Open Optical Calibration Lab");
         openLab.setOnClickListener(v -> startActivity(new Intent(this, OpticalLabActivity.class)));

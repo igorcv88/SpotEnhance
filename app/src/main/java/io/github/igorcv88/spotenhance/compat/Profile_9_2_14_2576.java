@@ -57,6 +57,13 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lcom/spotify/player/model/ContextTrack;->metadata()Lp/j6c0;");
         putMethod(m, "artwork.trackUid",
                 "Lcom/spotify/player/model/ContextTrack;->uid()Ljava/lang/String;");
+        putMethod(m, "mix.trackUri",
+                "Lcom/spotify/player/model/ContextTrack;->uri()Ljava/lang/String;");
+        putMethod(m, "mix.isPlaying", "Lcom/spotify/player/model/PlayerState;->isPlaying()Z");
+        putMethod(m, "mix.isPaused", "Lcom/spotify/player/model/PlayerState;->isPaused()Z");
+        putMethod(m, "mix.isBuffering", "Lcom/spotify/player/model/PlayerState;->isBuffering()Z");
+        putMethod(m, "mix.sendSignal",
+                "Lp/dd8;->d0(Lcom/spotify/player/esperanto/proto/EsSignalRequest$SignalRequest;Lp/uxo;)Ljava/lang/Object;");
         return m;
     }
 
@@ -67,6 +74,10 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "S0",
                 "android.graphics.drawable.GradientDrawable",
                 false);
+        putField(f, "mix.signalId",
+                "com.spotify.player.esperanto.proto.EsSignalRequest$SignalRequest", "b", "java.lang.String", false);
+        putField(f, "mix.signalArgument",
+                "com.spotify.player.esperanto.proto.EsSignalRequest$SignalRequest", "c", "java.lang.String", false);
         return f;
     }
 }

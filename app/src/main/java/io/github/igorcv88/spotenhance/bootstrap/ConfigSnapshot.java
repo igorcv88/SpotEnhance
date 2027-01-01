@@ -60,6 +60,8 @@ public final class ConfigSnapshot {
     public final boolean sheetGlass;
     public final boolean lyricsStyle;
     public final boolean diagnosticsEnabled;
+    /** Experimental and off by default: see docs/HOOK_ALLOWLIST.md, "Mix". */
+    public final boolean mixLocalProbe;
     public final Style style;
     public final LensProfile lensProfile;
     public final int blur;
@@ -81,6 +83,7 @@ public final class ConfigSnapshot {
         this.sheetGlass = b.sheetGlass;
         this.lyricsStyle = b.lyricsStyle;
         this.diagnosticsEnabled = b.diagnosticsEnabled;
+        this.mixLocalProbe = b.mixLocalProbe;
         this.style = b.style == null ? Style.LIQUID : b.style;
         this.lensProfile = b.lensProfile == null ? LensProfile.SMOOTH_SLAB : b.lensProfile;
         this.blur = clamp100(b.blur);
@@ -109,6 +112,11 @@ public final class ConfigSnapshot {
         };
     }
 
+    /** Independent of {@link #effectsEnabled}: the probe changes no visual surface. */
+    public boolean isMixLocalProbeEnabled() {
+        return enabled && mixLocalProbe;
+    }
+
     public int effectFingerprint() {
         return Objects.hash(style, lensProfile, blur, refraction, dispersion, tint, edgeHighlight);
     }
@@ -132,6 +140,7 @@ public final class ConfigSnapshot {
             o.put("sheetGlass", sheetGlass);
             o.put("lyricsStyle", lyricsStyle);
             o.put("diagnosticsEnabled", diagnosticsEnabled);
+            o.put("mixLocalProbe", mixLocalProbe);
             o.put("style", style.id);
             o.put("lensProfile", lensProfile.id);
             o.put("blur", blur);
@@ -163,6 +172,7 @@ public final class ConfigSnapshot {
                     .sheetGlass(o.optBoolean("sheetGlass", def.sheetGlass))
                     .lyricsStyle(o.optBoolean("lyricsStyle", def.lyricsStyle))
                     .diagnosticsEnabled(o.optBoolean("diagnosticsEnabled", def.diagnosticsEnabled))
+                    .mixLocalProbe(o.optBoolean("mixLocalProbe", def.mixLocalProbe))
                     .style(Style.parse(o.optString("style", def.style.id), def.style))
                     .lensProfile(LensProfile.parse(o.optString("lensProfile", def.lensProfile.id), def.lensProfile))
                     .blur(o.optInt("blur", def.blur))
@@ -196,6 +206,7 @@ public final class ConfigSnapshot {
                 && sheetGlass == that.sheetGlass
                 && lyricsStyle == that.lyricsStyle
                 && diagnosticsEnabled == that.diagnosticsEnabled
+                && mixLocalProbe == that.mixLocalProbe
                 && blur == that.blur
                 && refraction == that.refraction
                 && dispersion == that.dispersion
@@ -209,7 +220,7 @@ public final class ConfigSnapshot {
     @Override
     public int hashCode() {
         return Objects.hash(generation, enabled, effectsEnabled, navbarGlass, miniPlayerGlass,
-                nowPlayingGlass, nowPlayingImmersion, headerGlass, sheetGlass, lyricsStyle, diagnosticsEnabled, style, lensProfile,
+                nowPlayingGlass, nowPlayingImmersion, headerGlass, sheetGlass, lyricsStyle, diagnosticsEnabled, mixLocalProbe, style, lensProfile,
                 blur, refraction, dispersion, tint, edgeHighlight, transitionDurationMs);
     }
 
@@ -225,6 +236,7 @@ public final class ConfigSnapshot {
         private boolean sheetGlass = true;
         private boolean lyricsStyle = true;
         private boolean diagnosticsEnabled = false;
+        private boolean mixLocalProbe = false;
         private Style style = Style.LIQUID;
         private LensProfile lensProfile = LensProfile.SMOOTH_SLAB;
         private int blur = 14;
@@ -248,6 +260,7 @@ public final class ConfigSnapshot {
             this.sheetGlass = s.sheetGlass;
             this.lyricsStyle = s.lyricsStyle;
             this.diagnosticsEnabled = s.diagnosticsEnabled;
+            this.mixLocalProbe = s.mixLocalProbe;
             this.style = s.style;
             this.lensProfile = s.lensProfile;
             this.blur = s.blur;
@@ -269,6 +282,7 @@ public final class ConfigSnapshot {
         public Builder sheetGlass(boolean v) { this.sheetGlass = v; return this; }
         public Builder lyricsStyle(boolean v) { this.lyricsStyle = v; return this; }
         public Builder diagnosticsEnabled(boolean v) { this.diagnosticsEnabled = v; return this; }
+        public Builder mixLocalProbe(boolean v) { this.mixLocalProbe = v; return this; }
         public Builder style(Style v) { this.style = v; return this; }
         public Builder lensProfile(LensProfile v) { this.lensProfile = v; return this; }
         public Builder blur(int v) { this.blur = v; return this; }

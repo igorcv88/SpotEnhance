@@ -1,6 +1,6 @@
 # SpotEnhance — Allowlist Estrita de Hooks Cosméticos
 
-O **SpotEnhance** é um módulo LSPosed **exclusivamente estético** para o cliente oficial `com.spotify.music`. Nenhum hook não cosmético pode ser registrado, nem mesmo desativado por padrão.
+O **SpotEnhance** é um módulo LSPosed **estético** para o cliente oficial `com.spotify.music`. A única exceção não cosmética é o Mix com faixa local (seção 4), desligada por padrão.
 
 ## 1. Regras Globais de Escopo e Processo
 
@@ -32,3 +32,14 @@ Sheets, fila e letras (PR E, superfícies `sheet` e `lyrics`) registram um únic
 - **Rede, Transporte e RPC Interno:** `okhttp`, `retrofit`, `http`, `socket`, `cosmos`, `esperanto`, `spclient`.
 - **DRM, Criptografia e Cache Protegido:** `drm`, `widevine`, `mediadrm`, `cipher`, `crypto`, `offlinecache`.
 - **Áudio, Decodificação, Fila e Controle de Reprodução:** `exoplayer`, `media3.exoplayer`, `audiotrack`, `decoder`, `automix`, `playlistmixing`, comandos de seek/skip/play/pause ou mutação de argumentos/retorno de `PlayerState`.
+
+## 4. Exceção: Mix com faixa local (`MixHookAllowlist`)
+
+Decisão do usuário em 2026-12-31: hooks no Mix são permitidos **somente para pares que contêm uma faixa local**. Pares só de catálogo ficam como o Spotify os entrega. Os alvos ficam em uma lista separada, por descritor exato, e a lista cosmética continua bloqueando `automix` e `playlistmixing`.
+
+| Alvo (9.2.14.2576) | Acesso | Uso |
+|---|---|---|
+| `AutoValue_PlayerState$Builder#build()` | somente leitura | Lembrar a última faixa `spotify:local:` tocada e registrar o estado após a prévia. |
+| `p.dd8#d0(SignalRequest, …)` | altera o argumento do sinal `automix-preview`; qualquer outro sinal passa intacto | Teste: trocar a segunda faixa da prévia por essa faixa local. |
+
+O teste (`mixLocalProbe`, desligado por padrão) é temporário e é o único caso em que um par só de catálogo é alterado: a troca vale apenas para a mensagem de prévia, nunca para o modelo do editor nem para o sinal `set-transition`, que salva a transição. Ligado, ele registra no log do LSPosed a URI da faixa em reprodução, que em arquivos locais contém artista, álbum e título.
