@@ -21,6 +21,7 @@ public final class PlaybackLogTest {
                 Map.of("title", "Secret", "automix.auto_transition_recipe", "x".repeat(70)));
         for (int i = 0; i < 3; i++) log.onState("spotify:playlist:p", Map.of("mix", "true"), "r" + i, 9, List.of(track, track));
         log.onState("spotify:mixing:preview", Map.of(), "r", 0, List.of(track));
+        log.onState("spotify:playlist:p", Map.of(), "r", 0, List.of(new PlaybackLog.Track("a", "u", "automix/preview", Map.of())));
         assertEquals(3, lines.size());
         assertTrue(lines.get(0), lines.get(0).contains("{mix=true} [] revision=r0 next=9"));
         assertTrue(lines.get(1), lines.get(1).contains("now spotify:track:a uid=u1 by=context"));

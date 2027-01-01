@@ -73,6 +73,11 @@ final class LocalMixGate {
         return local ? Save.KEPT : Save.PASS_ON;
     }
 
+    /** True when the transition of this item is ours, so it will never show up in the official playlist. */
+    synchronized boolean keeps(String itemId) {
+        return recipes.get(itemId) != null;
+    }
+
     private static String describe(Map<?, ?> metadata) {
         Map<String, String> shown = new TreeMap<>();
         metadata.forEach((key, value) -> {

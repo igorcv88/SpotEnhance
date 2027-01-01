@@ -13,6 +13,8 @@ public final class MixHookAllowlist {
                     true),
             Map.entry("Lp/enh0;-><init>(Ljava/lang/String;ILjava/lang/String;Lp/i0r1;ZLjava/util/List;Ljava/util/Map;Lp/ltb1;Ljava/lang/String;ZZZZLp/xkf1;Lp/xkf1;Lp/z1p0;Lp/bl40;)V",
                     true),
+            Map.entry("Lp/xkl1;->Q(Ljava/lang/String;Ljava/lang/String;Lp/uxo;)Ljava/lang/Object;",
+                    true),
             Map.entry("Lp/orh0;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lp/fqd;Lp/uxo;)Ljava/lang/Object;",
                     true),
             Map.entry("Lp/dd8;->p(Lcom/spotify/automix/esperanto/proto/EsAutomix$GetComputedTransitionsRequest;Lp/uxo;)Ljava/lang/Object;",

@@ -1,6 +1,7 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -84,6 +85,8 @@ public final class LocalMixGateTest {
         assertEquals("shown again on the item it starts from", Map.of("a", "b", LocalMixGate.RECIPE, recipe("ab" + LOCAL)),
                 gate.unlock("row2", TRACK, Map.of("a", "b")));
         assertNull(gate.unlock("row3", TRACK, Map.of("a", "b")));
+        assertTrue(gate.keeps("row2"));
+        assertFalse("catalog saves are still verified", gate.keeps("row3"));
     }
 
     @Test

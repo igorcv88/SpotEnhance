@@ -15,6 +15,7 @@ final class PlaybackLog {
     static final int SHOWN_TRACKS = 4;
     private static final int MAX_LINES = 60;
     private static final int MAX_VALUE = 60;
+    private static final String PREVIEW_PROVIDER = "automix/";
     private static final String PREVIEW_CONTEXT = "spotify:mixing:preview";
 
     private final Consumer<String> log;
@@ -27,7 +28,8 @@ final class PlaybackLog {
 
     /** @param tracks the current track followed by the next ones */
     synchronized void onState(String contextUri, Map<?, ?> contextMetadata, String revision, int nextCount, List<Track> tracks) {
-        if (remaining <= 0 || PREVIEW_CONTEXT.equals(contextUri)) return;
+        if (remaining <= 0 || PREVIEW_CONTEXT.equals(contextUri)
+                || tracks.get(0).provider() != null && tracks.get(0).provider().startsWith(PREVIEW_PROVIDER)) return;
         List<String> lines = new ArrayList<>();
         lines.add("playing from " + contextUri + " " + mixValues(contextMetadata));
         for (Track track : tracks) {

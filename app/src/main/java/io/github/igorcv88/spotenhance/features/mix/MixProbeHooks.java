@@ -33,6 +33,7 @@ public final class MixProbeHooks {
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
     public static final String TRACK_DATA_SOURCE = "mix.trackDataSource";
+    public static final String VERIFY_SAVE = "mix.verifySave";
     public static final String PLAY = "mix.play";
     public static final String PLAY_DIRECT = "mix.playDirect";
     public static final String PAGE_FAILED = "mix.pageFailed";
@@ -71,6 +72,7 @@ public final class MixProbeHooks {
                     new LocalRecipes(MixProbeHooks::recipesFile));
             // The save guard goes first: the editor must never open for a local pair without it.
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
+            installed.add(hook(loader, profile, VERIFY_SAVE, true, saveVerifier(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
             LocalAnalyses analyses = new LocalAnalyses(
                     uri -> LocalFileAnalyzer.analyze(AndroidAppHelper.currentApplication(), uri),
@@ -409,6 +411,19 @@ public final class MixProbeHooks {
                     case FAILED -> param.setResult(failed.newInstance(reason.newInstance("Not saved: local track", -1)));
                     case PASS_ON -> { }
                 }
+            }
+        };
+    }
+
+    /** After a save Spotify waits for the official playlist to show the transition; ours never appears there. */
+    private static XC_MethodHook saveVerifier(ClassLoader loader, ReflectionProfile profile, LocalMixGate gate)
+            throws ReflectiveOperationException {
+        Object done = profile.resolveField("mix.unit", loader).get(null);
+        return new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                // A resumed coroutine passes the method again without the item.
+                if (param.args[0] != null && gate.keeps((String) param.args[0])) param.setResult(done);
             }
         };
     }
