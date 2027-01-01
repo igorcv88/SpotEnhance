@@ -30,10 +30,12 @@ public final class MixProbeHooks {
     public static final String ITEM_SIGNAL = "mix.itemSignal";
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
+    public static final String TRACK_DATA_SOURCE = "mix.trackDataSource";
     public static final String PAGE_FAILED = "mix.pageFailed";
     /** What Spotify's own parser uses when the mode is not given; 0 is invalid and crashes it. */
     private static final int KEY_MODE_UNKNOWN = 3;
     private static final long ANALYSIS_WAIT_MS = 8000;
+    private static final long BEATS_WAIT_MS = 2500;
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
@@ -68,8 +70,15 @@ public final class MixProbeHooks {
                         thread.setDaemon(true);
                         return thread;
                     }), line -> ModuleLog.info("Mix probe: " + line));
-            installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile, analyses)));
-            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile, analyses)));
+            CatalogBeats catalog = new CatalogBeats(loader, profile);
+            installed.add(hook(loader, profile, TRACK_DATA_SOURCE, false, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!param.hasThrowable()) catalog.useClient(param.args[0], (String) param.args[2]);
+                }
+            }));
+            installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile, analyses, catalog)));
+            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile, analyses, catalog)));
             installed.add(hook(loader, profile, PAGE_FAILED, false, failureObserver(loader, profile)));
             health.recordAttach(SURFACE);
             ModuleLog.info("Mix probe: active");
@@ -146,7 +155,7 @@ public final class MixProbeHooks {
 
     /** Logs the transitions the editor starts from and completes those of pairs with a local track. */
     private static XC_MethodHook computedCompleter(ClassLoader loader, ReflectionProfile profile,
-            LocalAnalyses analyses)
+            LocalAnalyses analyses, CatalogBeats catalog)
             throws ReflectiveOperationException {
         Method bytes = method(profile, "mix.messageBytes", loader);
         Method parse = method(profile, "mix.parseMessage", loader);
@@ -170,7 +179,10 @@ public final class MixProbeHooks {
             private void analyse(Object request) {
                 if (!bytes.getDeclaringClass().isInstance(request)) return;
                 try {
-                    analyses.startMentioned((byte[]) bytes.invoke(request));
+                    byte[] encoded = (byte[]) bytes.invoke(request);
+                    if (!LocalUris.mentionedIn(encoded)) return;
+                    analyses.startMentioned(encoded);
+                    catalog.startMentioned(encoded);
                 } catch (Throwable failure) {
                     ModuleLog.error("Mix probe: analysis not started", failure);
                 }
@@ -179,13 +191,26 @@ public final class MixProbeHooks {
             private void complete(MethodHookParam param) {
                 if (!answerType.getClass().isInstance(param.getResult())) return;
                 try {
-                    byte[] completed = LocalTransition.complete((byte[]) bytes.invoke(param.getResult()));
+                    byte[] completed = LocalTransition.complete(
+                            (byte[]) bytes.invoke(param.getResult()), this::beats);
                     if (completed == null) return;
                     param.setResult(parse.invoke(null, answerType, completed));
-                    ModuleLog.info("Mix probe: starting transition set for a local pair");
+                    ModuleLog.info("Mix probe: starting transition set for a local pair on "
+                            + Thread.currentThread().getName());
                 } catch (Throwable failure) {
                     ModuleLog.error("Mix probe: computed answer left unchanged", failure);
                 }
+            }
+
+            private TrackBeats beats(String uri) {
+                long wait = Looper.myLooper() == Looper.getMainLooper() ? 0 : BEATS_WAIT_MS;
+                TrackBeats beats = LocalUris.isLocal(uri)
+                        ? TrackBeats.of(analyses.get(uri, ANALYSIS_WAIT_MS * wait / BEATS_WAIT_MS))
+                        : catalog.get(uri, wait);
+                ModuleLog.info("Mix probe: beats of the " + (LocalUris.isLocal(uri) ? "local" : "catalog") + " track: "
+                        + (beats == null ? "unknown" : beats.bpm() + " bpm, " + beats.downbeatsMs().length
+                        + " bars, music until " + Math.round(beats.endMs()) + " ms"));
+                return beats;
             }
 
             private void write(String name, Object message) {
@@ -217,7 +242,7 @@ public final class MixProbeHooks {
      * tempo, key, beats and waveform come from the file, the cover is given as unknown.
      */
     private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile,
-            LocalAnalyses analyses)
+            LocalAnalyses analyses, CatalogBeats catalog)
             throws ReflectiveOperationException {
         Method type = method(profile, "mix.trackDataType", loader);
         Field value = profile.resolveField("mix.trackDataValue", loader);
@@ -242,6 +267,7 @@ public final class MixProbeHooks {
                     if (param.getResult() == null) return;
                     Object present = value.get(param.getResult());
                     if (!LocalUris.isLocal(uri)) {
+                        catalog.onTrackData(uri, present);
                         if (mixData.isWaveform(present) && missing.add("catalog waveform")) {
                             ModuleLog.info("Mix probe: catalog waveform " + mixData.describe(present));
                         }

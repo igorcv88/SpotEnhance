@@ -92,6 +92,16 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putMethod(m, "mix.trackWaveform",
                 "Lp/n3n1;-><init>(IILjava/util/ArrayList;Ljava/util/ArrayList;Ljava/util/ArrayList;)V");
         putMethod(m, "mix.waveformLevel", "Lp/urp1;-><init>(B)V");
+        putMethod(m, "mix.trackDataSource",
+                "Lp/pl40;-><init>(Lp/cl40;ZLjava/lang/String;Lp/br70;Lp/y620;Lp/y620;Ljava/util/Map;)V");
+        putMethod(m, "mix.queryItem", "Lp/em40;-><init>(Ljava/lang/String;Ljava/lang/Class;Z)V");
+        putMethod(m, "mix.queryItems", "Lp/o47;-><init>(Ljava/util/ArrayList;B)V");
+        putMethod(m, "mix.query", "Lp/yg;-><init>(Ljava/lang/String;ZLp/br70;)V");
+        putMethod(m, "mix.sendQuery", "Lp/hl40;->b(Lp/yg;)Lio/reactivex/rxjava3/core/Observable;");
+        putMethod(m, "mix.subscribe",
+                "Lio/reactivex/rxjava3/core/Observable;->subscribe(Lio/reactivex/rxjava3/functions/Consumer;Lio/reactivex/rxjava3/functions/Consumer;)Lio/reactivex/rxjava3/disposables/Disposable;");
+        putMethod(m, "mix.dispose", "Lio/reactivex/rxjava3/disposables/Disposable;->dispose()V");
+        putMethod(m, "mix.readAnswer", "Lp/im40;->a(Ljava/lang/Class;Ljava/lang/String;)Lp/hm40;");
         putMethod(m, "mix.pageFailed", "Lp/p6j0;->k(Ljava/lang/Throwable;)V");
         putMethod(m, "mix.editorPage", "Lp/oup0;->e()V");
         putMethod(m, "mix.messageBytes", "Lp/r7;->toByteArray()[B");
@@ -113,6 +123,13 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "com.spotify.automix.esperanto.proto.EsAutomix$GetComputedTransitionsResponse", true);
         putField(f, "mix.trackDataValue", "p.hm40", "b", "p.np40", false);
         putField(f, "mix.trackDataFound", "p.fm40", "b", "p.fm40", true);
+        putField(f, "mix.beatList", "p.bnb", "b", "java.util.ArrayList", false);
+        putField(f, "mix.beatTime", "p.lmb", "a", "float", false);
+        putField(f, "mix.beatPosition", "p.lmb", "c", "int", false);
+        putField(f, "mix.waveformBucket", "p.n3n1", "b", "int", false);
+        putField(f, "mix.waveformLow", "p.n3n1", "c", "java.util.ArrayList", false);
+        putField(f, "mix.waveformMid", "p.n3n1", "d", "java.util.ArrayList", false);
+        putField(f, "mix.waveformValue", "p.urp1", "a", "byte", false);
         putField(f, "mix.signalId",
                 "com.spotify.player.esperanto.proto.EsSignalRequest$SignalRequest", "b", "java.lang.String", false);
         putField(f, "mix.signalArgument",

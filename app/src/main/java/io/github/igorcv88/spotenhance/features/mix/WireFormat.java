@@ -112,6 +112,11 @@ final class WireFormat {
         throw new IllegalArgumentException("varint");
     }
 
+    static void writeFloat32(ByteArrayOutputStream out, int field, float value) {
+        writeVarint(out, (long) field << 3 | 5);
+        out.writeBytes(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(value).array());
+    }
+
     static void writeVarint(ByteArrayOutputStream out, long value) {
         while ((value & ~0x7fL) != 0) {
             out.write((int) (value & 0x7f | 0x80));
