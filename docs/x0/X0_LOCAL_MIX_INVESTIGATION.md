@@ -1,5 +1,7 @@
 # Can local files use the official Mix editor?
 
+> Incomplete: see `MIX_INTERNALS.md`. A hook inside Spotify may be able to drive the official engine.
+
 Decision: keep local mixing independent. Neither inspected build exposed a supported path for supplying local analysis while retaining the local URI. This is static evidence, without account or playback tests.
 
 ## Reproduction
