@@ -1,6 +1,9 @@
 package io.github.igorcv88.spotenhance.features.chrome;
 
-import android.graphics.Rect;
+import android.graphics.BlendMode;
+import android.graphics.LinearGradient;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewParent;
@@ -25,7 +28,12 @@ public final class DrawerChrome {
     private final View root;
     private View panel;
     private View page;
+    private View content;
     private int step;
+    private int edge;
+    private boolean right;
+    private float pin;
+    private boolean pinned;
     /** The host paints the panel black, which also keeps it from drawing the page behind it. */
     private final Map<View, Drawable> painted = new LinkedHashMap<>();
     private static final int PANEL = 0x40101014;
@@ -50,6 +58,7 @@ public final class DrawerChrome {
         for (View v = drawer; v != null; v = v.getParent() instanceof View parent ? parent : null) {
             if (v.getParent() == page.getParent()) {
                 panel = v;
+                content = ViewTreeAdapter.findFirstByEntryNames(page, Collections.singleton("coordinator_layout"));
                 return;
             }
         }
@@ -58,25 +67,57 @@ public final class DrawerChrome {
     /** Call before each frame. */
     public void frame() {
         if (panel == null || page == null) return;
-        Rect bounds = ViewTreeAdapter.computeWindowRect(panel);
-        float open = panel.getVisibility() != View.VISIBLE || bounds.width() == 0 ? 0
-                : Math.max(0, Math.min(1, bounds.left < 0 ? bounds.right / (float) bounds.width()
-                : (root.getWidth() - bounds.left) / (float) bounds.width()));
-        show((int) Math.ceil(open * STEPS));
-        if (open == 0) return;
-        // The host pushes the page aside, which would leave nothing behind the glass.
-        for (View v = page; v != null && v != panel.getParent(); v = v.getParent() instanceof View parent ? parent : null) {
-            if (v.getTranslationX() != 0) v.setTranslationX(0);
+        int width = panel.getWidth();
+        boolean rtl = panel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        float start = panel.getX();
+        int visible = !panel.isShown() ? 0 : Math.max(0, Math.round(Math.min(
+                start + width, ((View) panel.getParent()).getWidth()) - Math.max(0, start)));
+        if (width == 0 || visible == 0) {
+            show(0, 0, rtl);
+            return;
         }
+        // Drawer hosts can move the content by relayout, translation, or both.
+        // Preserve layout and the gesture coordinates of the sliding sibling.
+        pin = ((View) page.getParent()).getPaddingLeft() - page.getLeft();
+        if (page.getTranslationX() != pin) page.setTranslationX(pin);
+        pinned = true;
+        // Some host builds translate a full-width content wrapper inside MainLayout.
+        // Only cancel motion matching the drawer, never unrelated horizontal carousels.
+        for (View v = content; v != null && v != page; v = v.getParent() instanceof View p ? p : null) {
+            if (v.getWidth() >= page.getWidth() * .9f
+                    && Math.abs(v.getTranslationX() - (rtl ? -visible : visible)) < 2f) {
+                v.setTranslationX(0);
+                break;
+            }
+        }
+        int boundary = Math.round((rtl ? start : start + width) - page.getX());
+        show((int) Math.ceil(visible * (float) STEPS / width), boundary, rtl);
     }
 
-    private void show(int next) {
-        if (next == step) return;
+    private void show(int next, int boundary, boolean rtl) {
+        if (next == step && (next == 0 || (boundary == edge && right == rtl))) return;
         if (step == 0) makeClear();
         step = next;
-        float radius = BLUR_DP * page.getResources().getDisplayMetrics().density * next / STEPS;
-        page.setRenderEffect(PageBlur.effect(radius));
-        if (next == 0) restore();
+        edge = boundary;
+        right = rtl;
+        if (next == 0) {
+            page.setRenderEffect(null);
+            if (pinned && page.getTranslationX() == pin) page.setTranslationX(0);
+            pinned = false;
+            restore();
+            return;
+        }
+        float density = page.getResources().getDisplayMetrics().density;
+        float radius = Math.max(1, BLUR_DP * density * next / STEPS);
+        float outside = Math.max(1, rtl ? edge : page.getWidth() - edge);
+        float fade = Math.min(96 * density, outside) * (rtl ? -1 : 1);
+        LinearGradient mask = new LinearGradient(edge, 0, edge + fade, 0,
+                new int[]{0xFF000000, 0xD7000000, 0x28000000, 0},
+                new float[]{0, .25f, .75f, 1}, Shader.TileMode.CLAMP);
+        RenderEffect glass = RenderEffect.createBlendModeEffect(PageBlur.effect(radius),
+                RenderEffect.createShaderEffect(mask), BlendMode.DST_IN);
+        page.setRenderEffect(RenderEffect.createBlendModeEffect(
+                RenderEffect.createOffsetEffect(0, 0), glass, BlendMode.SRC_OVER));
     }
 
     private void makeClear() {
@@ -107,7 +148,8 @@ public final class DrawerChrome {
     }
 
     public void release() {
-        if (panel != null && page != null) show(0);
+        if (panel != null && page != null) show(0, 0, false);
+        content = null;
         panel = null;
         page = null;
         drawer = null;

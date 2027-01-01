@@ -49,7 +49,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
     public static final String SHEETS = "sheet";
     public static final String LYRICS = "lyrics";
 
-    private static final float SHEET_RADIUS_DP = 16f;
+    private static final float SHEET_RADIUS_DP = 28f;
     private static final float CARD_RADIUS_DP = 12f;
     private static final float BLUR_RADIUS_DP = 24f;
     private static final int OPAQUE_ALPHA = 0xF0;
@@ -256,9 +256,21 @@ public final class SheetChrome implements PageLifecycle.Listener {
             View content = dialog && blurBelow && !sheetStyled && config.isSurfaceEnabled(SHEETS)
                     ? plainContent() : null;
             if (content != composed) {
-                if (composed != null) GlassLayer.remove(composed);
+                if (composed != null) {
+                    GlassLayer.remove(composed);
+                    store.restore(composed);
+                }
                 composed = content;
                 if (content != null) GlassLayer.apply(content);
+            }
+            if (content != null && content.getHeight() > 0 && content.getHeight() < decor.getHeight()
+                    && !store.hasCaptured(content)) {
+                store.clipDecorated(content, new android.view.ViewOutlineProvider() {
+                    @Override public void getOutline(View view, android.graphics.Outline outline) {
+                        float radius = SHEET_RADIUS_DP * view.getResources().getDisplayMetrics().density;
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight() + (int) Math.ceil(radius), radius);
+                    }
+                });
             }
             setBlur(blurBelow && (sheetStyled || content != null), true);
             onPreDraw();
@@ -280,13 +292,23 @@ public final class SheetChrome implements PageLifecycle.Listener {
         @Override
         public boolean onPreDraw() {
             boolean open = false;
+            View surface = composed != null && composed.getHeight() < decor.getHeight() ? composed : null;
             for (View sheet : sheets) {
                 boolean glass = blursBelow || !pages.isEmpty() && isOpen(sheet);
                 open |= glass;
-                if (glass) GlassLayer.apply(sheet);
+                if (glass) {
+                    GlassLayer.apply(sheet);
+                    if (sheet.isShown() && (surface == null || sheet.getWidth() > surface.getWidth()
+                            || sheet.getWidth() == surface.getWidth() && sheet.getHeight() > surface.getHeight())) {
+                        surface = sheet;
+                    }
+                }
                 else if (sheet.getLayerType() == View.LAYER_TYPE_HARDWARE) GlassLayer.remove(sheet);
             }
             blurPages(open);
+            View below = behind.get();
+            if (blurred && below != null) PageBlur.follow(below, this, surface);
+            for (View page : pages) PageBlur.follow(page, this, surface);
             return true;
         }
 
@@ -294,7 +316,8 @@ public final class SheetChrome implements PageLifecycle.Listener {
             if (!sheet.isShown() || sheet.getHeight() == 0) return false;
             Rect bounds = ViewTreeAdapter.computeWindowRect(sheet);
             int visible = Math.min(bounds.bottom, decor.getHeight()) - Math.max(bounds.top, 0);
-            return visible >= decor.getHeight() * OPEN_PART;
+            // A tall moving sheet gets its lens from the first visible pixel.
+            return visible > 0 && sheet.getHeight() >= decor.getHeight() * OPEN_PART;
         }
 
         /** Repeating it changes nothing. */
@@ -344,7 +367,10 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 else if (background == null || nativeColor != null) color = LYRICS_CARD_COLOR;
                 else return;
             } else {
-                if (!painted) return;
+                if (!painted && shape == Shape.SHEET && PLAIN_SHEET.equals(view.getClass().getName())
+                        && background == null) {
+                    nativeColor = 0xFF17171A;
+                } else if (!painted) return;
                 color = (nativeColor & 0x00FFFFFF) | ((blur ? GLASS_ALPHA : OPAQUE_ALPHA) << 24);
             }
             float density = view.getResources().getDisplayMetrics().density;
@@ -354,6 +380,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
             SheetDrawable drawable = new SheetDrawable(color, top, bottom, density);
             styled.put(view, drawable);
             store.decorate(view, drawable);
+            if (shape == Shape.SHEET) store.clipDecorated(view, android.view.ViewOutlineProvider.BACKGROUND);
             health.recordAttach(shape == Shape.CARD ? LYRICS : SHEETS);
         }
 

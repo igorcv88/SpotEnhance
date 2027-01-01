@@ -83,7 +83,13 @@ public final class PanelGlassTest {
         chrome.frame();
         assertSame("closed: untouched", black, panel.getBackground());
 
-        panel.offsetLeftAndRight(460);
+        panel.offsetLeftAndRight(230);
+        page.offsetLeftAndRight(50);
+        page.setTranslationX(180);
+        chrome.frame();
+        assertEquals(0f, page.getX(), 0f);
+        page.offsetLeftAndRight(-50);
+        panel.offsetLeftAndRight(230);
         chrome.frame();
         assertTrue(Color.alpha(((ColorDrawable) panel.getBackground()).getColor()) < 128);
         assertNull(inner.getBackground());

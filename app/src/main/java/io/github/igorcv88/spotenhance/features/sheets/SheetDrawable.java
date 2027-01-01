@@ -30,7 +30,7 @@ final class SheetDrawable extends Drawable {
         fill.setColor(color);
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(strokePx);
-        rim.setColor(0x33FFFFFF);
+        rim.setColor(0x85FFFFFF);
     }
 
     int fillColor() {

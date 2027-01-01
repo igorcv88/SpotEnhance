@@ -221,7 +221,7 @@ public final class PlayerMixTest {
     }
 
     @Test
-    public void controlsGetGlassPlatesAndReturnToTheirOwnBackground() throws Exception {
+    public void transportStaysPlainAndFooterTracksItsIcons() throws Exception {
         Drawable own = new ColorDrawable(0x22000000);
         FrameLayout header = new FrameLayout(activity);
         header.setId(R.id.player_overlay_header);
@@ -257,17 +257,30 @@ public final class PlayerMixTest {
         assertSame("rows have no plate of their own", own, controls.getBackground());
         assertNull(footer.getBackground());
         java.util.List<GlassPlate.Bubble> bubbles = ((PlayerBackdrop) page.getBackground()).bubbles();
-        assertEquals("four around play, one icon below, none for the text", 5, bubbles.size());
-        assertTrue("play stays plain", bubbles.stream().noneMatch(b -> b.y() > 300 && Math.abs(b.x() - WIDTH / 2f) < 20));
-        assertTrue(bubbles.contains(new GlassPlate.Bubble(44, 324, 1)));
-        controls.setAlpha(0.5f);
+        assertEquals("only the footer icon", 1, bubbles.size());
+        assertTrue(bubbles.contains(new GlassPlate.Bubble(12, 12, 1)));
+        footer.setAlpha(0.5f);
         frame();
-        assertTrue("fades with its button", ((PlayerBackdrop) page.getBackground()).bubbles()
-                .contains(new GlassPlate.Bubble(44, 324, 0.5f)));
+        assertTrue(((PlayerBackdrop) page.getBackground()).bubbles()
+                .contains(new GlassPlate.Bubble(12, 12, 0.5f)));
         colourAt(10);
         controller.onActivityPaused(activity);
         assertNull(close.getBackground());
         assertSame(own, controls.getBackground());
+    }
+
+    @Test
+    public void adjacentFooterActionsShareOnePlate() {
+        FrameLayout row = new FrameLayout(activity);
+        page.addView(row);
+        row.layout(0, 0, 320, 48);
+        for (int x : new int[]{12, 240, 284}) {
+            View icon = new View(activity);
+            row.addView(icon);
+            icon.layout(x, 12, x + 24, 36);
+        }
+        assertEquals(java.util.List.of(new GlassPlate.Bubble(24, 24, 1),
+                new GlassPlate.Bubble(274, 24, 1, 44)), GlassPlate.buttonsOf(row, page));
     }
 
     @Test
@@ -299,7 +312,11 @@ public final class PlayerMixTest {
         frame();
         assertTrue(backdrop.showsLabel());
         colourAt(10);
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MixLabel.SHOWN_MS + 200));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(6500));
+        frame();
+        assertTrue(backdrop.showsLabel());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1500));
+        frame();
         assertFalse(backdrop.showsLabel());
         controller.onActivityPaused(activity);
     }

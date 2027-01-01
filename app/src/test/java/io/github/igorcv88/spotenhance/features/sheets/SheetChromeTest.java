@@ -97,6 +97,8 @@ public final class SheetChromeTest {
         glass.setBounds(0, 0, 1080, 900);
         glass.getOutline(outline);
         assertFalse(outline.isEmpty());
+        assertTrue(sheet.getClipToOutline());
+        assertEquals(28f * sheet.getResources().getDisplayMetrics().density, outline.getRadius(), 0.01f);
         assertEquals(1, sheet.getChildCount());
         assertEquals("Add to queue", item.getContentDescription().toString());
         assertTrue(item.performClick());
@@ -105,6 +107,7 @@ public final class SheetChromeTest {
         chrome.onActivityStopped(activity);
         assertSame(nativeBackground, sheet.getBackground());
         assertEquals(11, sheet.getPaddingBottom());
+        assertFalse(sheet.getClipToOutline());
     }
 
     @Test

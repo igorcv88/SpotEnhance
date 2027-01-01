@@ -32,10 +32,10 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
  */
 public final class ExpandedNowPlayingController implements PageLifecycle.Listener {
     public static final String TARGET = "com.spotify.nowplaying.musicinstallation.NowPlayingActivity";
-    /** Buttons below the title get a glass bubble each, except play. */
+    /** Use the transport row only as a position reference. */
     private static final Set<String> CONTROLS = Collections.singleton("playback_controls_container");
     private static final Set<String> FOOTER = Collections.singleton("revised_template_overlay_footer");
-    /** So do the buttons at the ends of the header. */
+    /** Keep the two header buttons separate. */
     private static final Set<String> HEADER = Collections.singleton("player_overlay_header");
     private static final float MAX_BUTTON_DP = 72f;
     /** Empty over the player, but it darkens the strip behind the status bar. */
@@ -139,7 +139,7 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
             header = page == null ? null : ViewTreeAdapter.findFirstByEntryNames(page, HEADER);
             sticky = ViewTreeAdapter.findFirstByEntryNames(root, STICKY);
             boolean glass = page != null && config.isSurfaceEnabled("nowplaying");
-            controls = glass ? ViewTreeAdapter.findFirstByEntryNames(page, CONTROLS) : null;
+            controls = page != null ? ViewTreeAdapter.findFirstByEntryNames(page, CONTROLS) : null;
             footer = glass ? ViewTreeAdapter.findFirstByEntryNames(page, FOOTER) : null;
             findPlates();
         }
@@ -147,8 +147,7 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
         private List<GlassPlate.Bubble> bubbles() {
             List<GlassPlate.Bubble> all = new ArrayList<>();
             if (page instanceof ViewGroup group) {
-                all.addAll(GlassPlate.buttonsOf(controls, group, true));
-                all.addAll(GlassPlate.buttonsOf(footer, group, false));
+                all.addAll(GlassPlate.buttonsOf(footer, group));
             }
             return all;
         }
@@ -225,9 +224,14 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
                 return;
             }
             float density = root.getResources().getDisplayMetrics().density;
-            float below = header == null || header.getHeight() == 0 ? 96 * density
-                    : ViewTreeAdapter.computeWindowRect(header).bottom - ViewTreeAdapter.computeWindowRect(page).top;
-            backdrop.labelAt(20 * density, below + 30 * density);
+            if (mixed) {
+                if (!backdrop.showsLabel()) backdrop.announceMix(animate);
+                float baseline = controls != null && controls.getHeight() > 0
+                        ? ViewTreeAdapter.computeWindowRect(controls).top
+                            - ViewTreeAdapter.computeWindowRect(page).top - 5 * density
+                        : page.getHeight() * .81f;
+                backdrop.labelAt(page.getWidth() / 2f, baseline);
+            }
             backdrop.setBubbles(bubbles());
             note(mixed ? "mixing" : "artwork");
             store.decorate(page, backdrop);
@@ -242,10 +246,10 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
 
         /** Nothing else may redraw the player in the moment a transition begins. */
         private void wakeForNextMix() {
-            long start = MixSignal.nextStart();
+            long start = mixed ? MixSignal.heardUntil() : MixSignal.nextStart();
             if (start == 0 || start == wakeAt) return;
             wakeAt = start;
-            root.postInvalidateDelayed(start - SystemClock.uptimeMillis() + 20);
+            root.postInvalidateDelayed(Math.max(1L, start - SystemClock.uptimeMillis()));
         }
 
         private boolean isMissing(boolean now) {
@@ -264,10 +268,11 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
         private void followMix(boolean now, PlayerArtwork next, boolean animate) {
             if (now && !mixed) {
                 leaving = backdrop.target();
-                backdrop.announceMix(animate);
-                if (!animate) root.postDelayed(backdrop::hideLabel, MixLabel.stillMs());
             }
-            if (!now && mixed) mixEndedAt = SystemClock.uptimeMillis();
+            if (!now && mixed) {
+                backdrop.hideLabel();
+                mixEndedAt = SystemClock.uptimeMillis();
+            }
             mixed = now;
             if (now && next != null && backdrop.target() == leaving && !next.looksLike(leaving)) {
                 backdrop.show(next, animate ? MIX_BLEND_MS : 0, true);
@@ -294,6 +299,7 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
         }
 
         private void showNative(String reason) {
+            backdrop.hideLabel();
             note("native, " + reason);
             for (View view : hidden) view.setTransitionAlpha(1);
             hidden.clear();

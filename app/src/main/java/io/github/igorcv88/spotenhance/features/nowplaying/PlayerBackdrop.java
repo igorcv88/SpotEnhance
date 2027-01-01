@@ -24,7 +24,7 @@ import java.util.List;
 
 /**
  * Background of the full player: the cover from edge to edge at the top, melting into a soft blur of its own
- * colours. Covers dissolve into each other; during a mix slowly, with a sparkling word.
+ * colours. Covers dissolve into each other; during a mix slowly, with a subtle highlight.
  */
 final class PlayerBackdrop extends Drawable {
     /** Height of the cover as a part of the screen: it reaches down to the controls. */
@@ -74,7 +74,7 @@ final class PlayerBackdrop extends Drawable {
     private final MixLabel label;
     private final GlassPlate glass;
     private List<GlassPlate.Bubble> bubbles = List.of();
-    private float labelLeft;
+    private float labelCenter;
     private float labelBaseline;
     private ValueAnimator blend;
 
@@ -146,9 +146,11 @@ final class PlayerBackdrop extends Drawable {
     }
 
     /** Where the word appears, from the top left. */
-    void labelAt(float left, float baseline) {
-        labelLeft = left;
+    void labelAt(float center, float baseline) {
+        if (labelCenter == center && labelBaseline == baseline) return;
+        labelCenter = center;
         labelBaseline = baseline;
+        invalidateSelf();
     }
 
     /** Call when a transition becomes audible. */
@@ -185,7 +187,7 @@ final class PlayerBackdrop extends Drawable {
         scrim.setShader(new LinearGradient(0, 0, 0, top, 0x73000000, 0, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, width, top, scrim);
         for (GlassPlate.Bubble bubble : bubbles) glass.draw(canvas, bubble);
-        label.draw(canvas, labelLeft, labelBaseline);
+        label.draw(canvas, labelCenter, labelBaseline);
         canvas.restoreToCount(save);
     }
 

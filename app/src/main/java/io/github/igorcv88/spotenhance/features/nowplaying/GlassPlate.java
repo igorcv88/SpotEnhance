@@ -21,16 +21,18 @@ import java.util.List;
  */
 final class GlassPlate extends Drawable {
     /** Where a button of a row is drawn. */
-    record Bubble(float x, float y, float alpha) {}
+    record Bubble(float x, float y, float alpha, float span) {
+        Bubble(float x, float y, float alpha) { this(x, y, alpha, 0); }
+    }
 
     private static final float DIAMETER_DP = 42f;
     private static final float MIN_ICON_DP = 12f;
     private static final float MAX_ICON_DP = 72f;
     /** Middle of the icon that a wide view, such as the name of a device, starts with. */
     private static final float LEADING_ICON_DP = 15f;
-    private static final int FILL_TOP = 0x3DFFFFFF;
-    private static final int FILL_BOTTOM = 0x14FFFFFF;
-    private static final int RIM_TOP = 0x99FFFFFF;
+    private static final int FILL_TOP = 0x0CFFFFFF;
+    private static final int FILL_BOTTOM = 0x02000000;
+    private static final int RIM_TOP = 0x60FFFFFF;
     private static final int RIM_BOTTOM = 0x1FFFFFFF;
 
     private final float density;
@@ -49,14 +51,14 @@ final class GlassPlate extends Drawable {
         Rect bounds = getBounds();
         if (bounds.isEmpty()) return;
         paint(canvas, bounds.exactCenterX(), bounds.exactCenterY(),
-                Math.min(DIAMETER_DP * density, Math.min(bounds.width(), bounds.height())) / 2, 1);
+                Math.min(DIAMETER_DP * density, Math.min(bounds.width(), bounds.height())) / 2, 1, 0);
     }
 
     void draw(Canvas canvas, Bubble bubble) {
-        paint(canvas, bubble.x(), bubble.y(), DIAMETER_DP * density / 2, bubble.alpha());
+        paint(canvas, bubble.x(), bubble.y(), DIAMETER_DP * density / 2, bubble.alpha(), bubble.span() / 2);
     }
 
-    private void paint(Canvas canvas, float x, float y, float radius, float alpha) {
+    private void paint(Canvas canvas, float x, float y, float radius, float alpha, float half) {
         if (radius != shaded) {
             shaded = radius;
             fill.setShader(new LinearGradient(0, -radius, 0, radius, FILL_TOP, FILL_BOTTOM, Shader.TileMode.CLAMP));
@@ -66,17 +68,16 @@ final class GlassPlate extends Drawable {
         rim.setAlpha(Math.round(alpha * 255));
         int save = canvas.save();
         canvas.translate(x, y);
-        canvas.drawCircle(0, 0, radius, fill);
-        canvas.drawCircle(0, 0, radius - density / 2, rim);
+        canvas.drawRoundRect(-half - radius, -radius, half + radius, radius, radius, radius, fill);
+        float edge = radius - density / 2;
+        canvas.drawRoundRect(-half - edge, -edge, half + edge, edge, edge, edge, rim);
         canvas.restoreToCount(save);
     }
 
     /**
      * The buttons of a row, in coordinates of the page. Rows clip what sticks out of them, so the page draws these.
-     *
-     * @param skipMiddle leaves out the play button
      */
-    static List<Bubble> buttonsOf(View row, ViewGroup page, boolean skipMiddle) {
+    static List<Bubble> buttonsOf(View row, ViewGroup page) {
         if (!(row instanceof ViewGroup group)) return List.of();
         float x = 0;
         float y = 0;
@@ -88,10 +89,24 @@ final class GlassPlate extends Drawable {
             alpha *= v.getAlpha();
         }
         float density = row.getResources().getDisplayMetrics().density;
-        float middle = x + row.getWidth() / 2f;
         List<Bubble> found = new ArrayList<>();
         collect(group, x, y, alpha, density, found);
-        if (skipMiddle) found.removeIf(bubble -> Math.abs(bubble.x() - middle) < DIAMETER_DP * density / 2);
+        // Pair adjacent actions on the trailing side only. Hit targets remain native.
+        boolean rtl = row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        found.sort((a, b) -> Float.compare(a.x(), b.x()));
+        if (found.size() >= 2) {
+            int index = rtl ? 0 : found.size() - 2;
+            Bubble a = found.get(index);
+            Bubble b = found.get(index + 1);
+            float distance = b.x() - a.x();
+            float mid = x + row.getWidth() / 2f;
+            if ((rtl ? b.x() < mid : a.x() > mid) && distance <= 60 * density
+                    && Math.abs(a.y() - b.y()) <= 6 * density) {
+                found.set(index, new Bubble((a.x() + b.x()) / 2, (a.y() + b.y()) / 2,
+                        Math.min(a.alpha(), b.alpha()), distance));
+                found.remove(index + 1);
+            }
+        }
         return found;
     }
 

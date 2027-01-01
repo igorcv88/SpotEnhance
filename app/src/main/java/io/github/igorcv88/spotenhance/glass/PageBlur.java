@@ -5,6 +5,7 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.graphics.RuntimeShader;
 import android.view.View;
 
 import java.util.Collections;
@@ -26,6 +27,58 @@ public final class PageBlur {
     private final Set<Object> owners = Collections.newSetFromMap(new IdentityHashMap<>());
     private ValueAnimator fade;
     private float shown;
+    private Object lensOwner;
+    private RuntimeShader lens;
+    private boolean unsupported;
+    private int left, top, width;
+    private final int[] origin = new int[2];
+    private final int[] panel = new int[2];
+
+    // The bottom edge is outside the viewport, as on a bottom-anchored MIUIX sheet.
+    // Sample only the page underneath. Text and controls never pass through this shader.
+    private static final String REFRACTION = """
+            uniform shader scene;
+            uniform float4 box;
+            half4 main(float2 p) {
+                float d = box.w;
+                float r = min(28.0*d, box.z);
+                float2 local = p - box.xy;
+                float2 q = float2(abs(local.x) - box.z + r, r - local.y);
+                float2 edge = max(q, float2(0.0));
+                float depth = r - length(edge) - min(max(q.x,q.y), 0.0);
+                if (depth <= 0.0 || depth >= 20.0*d) return scene.eval(p);
+                float2 n = float2(sign(local.x), -1.0)*edge/max(length(edge), 0.001);
+                float t = depth/(20.0*d);
+                float bend = (1.0-smoothstep(0.0, 1.0, t))*smoothstep(0.0, 0.07, t);
+                half4 c = scene.eval(p - n*(14.0*d*bend));
+                half shine = half((1.0-smoothstep(0.0, 1.4*d, depth))*(0.18-0.12*n.y));
+                return half4(mix(c.rgb, half3(c.a), shine), c.a);
+            }
+            """;
+
+    /** Track the actual sheet, including drag reversals and windows with different origins. */
+    public static void follow(View page, Object owner, View sheet) {
+        PageBlur state = PAGES.get(page);
+        if (state == null || !state.owners.contains(owner) || state.unsupported) return;
+        if (sheet == null || sheet.getWidth() <= 0) {
+            if (state.lensOwner == owner) {
+                state.lensOwner = null;
+                state.show(page, state.shown);
+            }
+            return;
+        }
+        page.getLocationOnScreen(state.origin);
+        sheet.getLocationOnScreen(state.panel);
+        int x = state.panel[0] - state.origin[0];
+        int y = state.panel[1] - state.origin[1];
+        if (state.lensOwner == owner && state.left == x && state.top == y
+                && state.width == sheet.getWidth()) return;
+        state.left = x;
+        state.top = y;
+        state.width = sheet.getWidth();
+        state.lensOwner = owner;
+        state.show(page, state.shown);
+    }
 
     private PageBlur() {}
 
@@ -40,7 +93,10 @@ public final class PageBlur {
         }
         boolean before = !state.owners.isEmpty();
         if (blurred) state.owners.add(owner);
-        else state.owners.remove(owner);
+        else if (state.owners.remove(owner) && state.lensOwner == owner) {
+            state.lensOwner = null;
+            if (!state.owners.isEmpty()) state.show(page, state.shown);
+        }
         boolean now = !state.owners.isEmpty();
         if (now != before) state.fadeTo(page, now ? 1 : 0);
     }
@@ -64,7 +120,22 @@ public final class PageBlur {
 
     private void show(View page, float part) {
         shown = part;
-        page.setRenderEffect(effect(part * RADIUS_DP * page.getResources().getDisplayMetrics().density));
+        float density = page.getResources().getDisplayMetrics().density;
+        RenderEffect base = effect(part * (lensOwner == null ? RADIUS_DP : 7f) * density);
+        if (lensOwner != null && !unsupported) {
+            try {
+                if (lens == null) lens = new RuntimeShader(REFRACTION);
+                lens.setFloatUniform("box", left + width / 2f, top, width / 2f, density);
+                RenderEffect glass = RenderEffect.createRuntimeShaderEffect(lens, "scene");
+                page.setRenderEffect(base == null ? glass : RenderEffect.createChainEffect(glass, base));
+                return;
+            } catch (RuntimeException unavailable) {
+                unsupported = true;
+                lensOwner = null;
+                base = effect(part * RADIUS_DP * density);
+            }
+        }
+        page.setRenderEffect(base);
     }
 
     public static RenderEffect effect(float radiusPx) {

@@ -76,6 +76,11 @@ public final class MixSignal {
         return span != null && span.heard(SystemClock.uptimeMillis());
     }
 
+    public static long heardUntil() {
+        Span active = span();
+        return active != null && active.heard(SystemClock.uptimeMillis()) ? active.until() : 0;
+    }
+
     /** Time at which the next transition starts, or 0. */
     public static long nextStart() {
         Span span = span();
