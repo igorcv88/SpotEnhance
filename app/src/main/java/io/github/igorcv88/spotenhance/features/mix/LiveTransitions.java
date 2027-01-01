@@ -1,6 +1,7 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -20,6 +21,9 @@ final class LiveTransitions {
 
         /** Goes on with the playlist of {@code before} at its next track. */
         void goOn(Now before, long positionMs);
+
+        /** The mix is over, for whatever reason. */
+        default void ended() {}
     }
 
     interface Timer {
@@ -39,6 +43,7 @@ final class LiveTransitions {
     private static final String PLAYLIST = "spotify:playlist:";
 
     private final Function<String, String> recipes;
+    private final BiFunction<String, String, KeptTransition> automatic;
     private final Player player;
     private final Timer timer;
     private final LongSupplier clock;
@@ -52,6 +57,13 @@ final class LiveTransitions {
     private String noted;
 
     LiveTransitions(Function<String, String> recipes, Player player, Timer timer, LongSupplier clock, Consumer<String> log) {
+        this(recipes, (first, second) -> null, player, timer, clock, log);
+    }
+
+    /** @param automatic gives the transition of a pair without a kept one, or null while there is none */
+    LiveTransitions(Function<String, String> recipes, BiFunction<String, String, KeptTransition> automatic,
+            Player player, Timer timer, LongSupplier clock, Consumer<String> log) {
+        this.automatic = automatic;
         this.recipes = recipes;
         this.player = player;
         this.timer = timer;
@@ -87,6 +99,11 @@ final class LiveTransitions {
         }
         long wait = transition.startA() - LEAD_MS - now.positionMs().getAsLong();
         timer.set(() -> begin(item), Math.max(0, wait));
+    }
+
+    /** Looks again after an automatic transition has arrived. */
+    synchronized void refresh() {
+        if (latest != null && before == null) onState(latest);
     }
 
     /** The user started something in the editor; that must not be interrupted. */
@@ -159,14 +176,15 @@ final class LiveTransitions {
     /** Says once per pair with a local track whether its transition will be played. */
     private void note(Now now, KeptTransition transition) {
         if (now.next() == null || !LocalUris.isLocal(now.current().uri()) && !LocalUris.isLocal(now.next().uri())) return;
-        String pair = now.current().uid() + " -> " + now.next().uid();
+        String pair = now.current().uid() + " -> " + now.next().uid() + (transition == null ? "" : " ");
         if (pair.equals(noted)) return;
         noted = pair;
         log.accept("pair " + pair + (transition != null ? " mixes at " + transition.startA()
-                : recipes.apply(now.current().uid()) == null ? " has no kept transition" : " does not fit its kept transition"));
+                : " has no transition yet"));
     }
 
     private void forget() {
+        if (before != null) player.ended();
         before = null;
         mixing = null;
     }
@@ -179,9 +197,9 @@ final class LiveTransitions {
         String first = now.current().uri();
         String second = now.next().uri();
         if (!LocalUris.isLocal(first) && !LocalUris.isLocal(second)) return null;
-        KeptTransition transition = KeptTransition.read(recipes.apply(now.current().uid()));
+        String recipe = recipes.apply(now.current().uid());
         // With shuffle or a new order another track may follow.
-        return transition != null && transition.firstUri().equals(first) && transition.secondUri().equals(second)
-                ? transition : null;
+        return KeptTransition.belongsTo(recipe, first, second) ? KeptTransition.read(recipe)
+                : automatic.apply(first, second);
     }
 }

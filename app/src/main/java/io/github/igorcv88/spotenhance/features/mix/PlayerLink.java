@@ -7,9 +7,11 @@ import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 
 import android.os.SystemClock;
 import de.robv.android.xposed.XC_MethodHook;
@@ -19,12 +21,13 @@ import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 /** Connects {@link LiveTransitions} with Spotify's player: reads its state and sends it commands. */
 final class PlayerLink implements LiveTransitions.Player, LiveTransitions.Timer {
     private static final String SERVICE = "spotify.player.esperanto.proto.ContextPlayer";
+    private static final String AUTOMIX = "spotify.automix.esperanto.proto.Automix";
+    private static final long COMPUTE_WAIT_MS = 15_000;
     private static final String FEATURE = "playlist";
     /** Describe the engine of playback, not the playlist. */
     private static final Set<String> MOMENTARY = Set.of("player.arch", "initiated_from_list_play_esperanto",
             "playlist_volatile_context_id");
 
-    private final LocalRecipes recipes;
     private final ScheduledExecutorService executor;
     private final LiveTransitions transitions;
     private final Method uri;
@@ -51,11 +54,10 @@ final class PlayerLink implements LiveTransitions.Player, LiveTransitions.Timer 
     private volatile Object channel;
     private ScheduledFuture<?> waiting;
 
-    PlayerLink(ClassLoader loader, ReflectionProfile profile, LocalRecipes recipes, ScheduledExecutorService executor)
-            throws ReflectiveOperationException {
-        this.recipes = recipes;
+    PlayerLink(ClassLoader loader, ReflectionProfile profile, LocalRecipes recipes, ScheduledExecutorService executor,
+            BiFunction<String, String, KeptTransition> automatic) throws ReflectiveOperationException {
         this.executor = executor;
-        transitions = new LiveTransitions(recipes::get, this, this, SystemClock::elapsedRealtime,
+        transitions = new LiveTransitions(recipes::get, automatic, this, this, SystemClock::elapsedRealtime,
                 line -> ModuleLog.info("Mix probe: " + line));
         uri = method(profile, "mix.trackUri", loader);
         uid = method(profile, "artwork.trackUid", loader);
@@ -102,7 +104,7 @@ final class PlayerLink implements LiveTransitions.Player, LiveTransitions.Timer 
     }
 
     void onState(Object state, Object current) throws ReflectiveOperationException {
-        if (channel == null || recipes.isEmpty()) return;
+        if (channel == null) return;
         List<?> upcoming = (List<?>) next.invoke(state);
         Object modes = options.invoke(state);
         transitions.onState(new LiveTransitions.Now((String) contextUri.invoke(state),
@@ -112,9 +114,24 @@ final class PlayerLink implements LiveTransitions.Player, LiveTransitions.Timer 
                 is(repeating, modes), () -> positionOf(state)));
     }
 
+    /** Asks Spotify for the transitions of an encoded request. Waits, so never call it on a thread of Spotify. */
+    byte[] compute(byte[] request) throws Exception {
+        CompletableFuture<byte[]> answer = new CompletableFuture<>();
+        subscribe.invoke(call.invoke(channel, AUTOMIX, "GetComputedTransitions", request),
+                consumer(result -> answer.complete((byte[]) result)),
+                consumer(failure -> answer.completeExceptionally((Throwable) failure)));
+        return answer.get(COMPUTE_WAIT_MS, TimeUnit.MILLISECONDS);
+    }
+
     @Override
     public void mix(KeptTransition transition, long leadMs) {
+        MixSignal.announce(leadMs + LiveTransitions.LATENCY_MS, transition.durationMs());
         send("Signal", transition.playRequest(leadMs));
+    }
+
+    @Override
+    public void ended() {
+        MixSignal.end();
     }
 
     @Override

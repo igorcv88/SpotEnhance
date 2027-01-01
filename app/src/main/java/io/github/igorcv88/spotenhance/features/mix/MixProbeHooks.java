@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -50,6 +51,7 @@ public final class MixProbeHooks {
     private static final int KEY_MODE_UNKNOWN = 3;
     private static final long BEATS_WAIT_MS = 2500;
     private static final long OFFICIAL_WAIT_MS = 10_000;
+    private static final long AUTO_WAIT_MS = 60_000;
     /** The only thread of Spotify's core: while it waits, nothing in the app loads. */
     private static final String CORE_THREAD = "Core Thread";
     private static final int MAX_COMPUTED_LOGS = 40;
@@ -80,7 +82,12 @@ public final class MixProbeHooks {
                     line -> ModuleLog.info("Mix probe: " + line), SystemClock::elapsedRealtime);
             PlaybackLog playback = new PlaybackLog(line -> ModuleLog.info("Mix probe: " + line));
             LocalRecipes recipes = new LocalRecipes(() -> privateFile(RECIPES_FILE));
-            PlayerLink player = new PlayerLink(loader, profile, recipes, singleThread("mix-player"));
+            // The transitions need the analyses, which are set up further below.
+            AtomicReference<AutoTransitions> automatic = new AtomicReference<>();
+            PlayerLink player = new PlayerLink(loader, profile, recipes, singleThread("mix-player"), (first, second) -> {
+                AutoTransitions transitions = automatic.get();
+                return transitions == null ? null : transitions.get(first, second);
+            });
             installed.add(hook(loader, profile, QUEUE_SERVICE, false, player.playerObserver()));
             installed.add(hook(loader, profile, PLAYER_STATE, false,
                     stateObserver(loader, profile, probe, playback, player)));
@@ -121,6 +128,15 @@ public final class MixProbeHooks {
                             return 0;
                         }
                     }, late::ready);
+            automatic.set(new AutoTransitions(request -> {
+                analyses.startMentioned(request);
+                catalog.startMentioned(request);
+                byte[] answer = player.compute(request);
+                byte[] completed = LocalTransition.complete(answer, uri -> LocalUris.isLocal(uri)
+                        ? TrackBeats.of(analyses.get(uri, AUTO_WAIT_MS)) : catalog.get(uri, OFFICIAL_WAIT_MS));
+                return completed == null ? answer : completed;
+            }, singleThread("mix-auto"), SystemClock::elapsedRealtime, line -> ModuleLog.info("Mix probe: " + line),
+                    () -> player.transitions().refresh()));
             installed.add(hook(loader, profile, TRACK_DATA_SOURCE, false, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {

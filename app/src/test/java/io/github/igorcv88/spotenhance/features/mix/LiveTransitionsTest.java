@@ -76,6 +76,37 @@ public final class LiveTransitionsTest {
     }
 
     @Test
+    public void pairsWithoutAKeptTransitionUseTheAutomaticOne() {
+        List<String> asked = new ArrayList<>();
+        Runnable[] timer = {null};
+        LiveTransitions live = new LiveTransitions(kept::get, (first, second) -> {
+            asked.add(first + " " + second);
+            return asked.size() == 1 ? null : KeptTransition.read(recipe(first, second));
+        }, new LiveTransitions.Player() {
+            @Override public void mix(KeptTransition transition, long leadMs) { calls.add("mix " + transition.secondUri()); }
+            @Override public void goOn(LiveTransitions.Now before, long positionMs) { }
+        }, (action, delayMs) -> timer[0] = action, () -> clock, line -> { });
+        String other = "spotify:local:::Other:200";
+        live.onState(playlist(other, START_A - LiveTransitions.LEAD_MS, true));
+        assertNull("still being computed", timer[0]);
+        live.refresh();
+        timer[0].run();
+        assertEquals(List.of("mix " + other), calls);
+
+        // The user's own choice for a pair counts, also when it is not to mix at all.
+        asked.clear();
+        ByteArrayOutputStream overlap = new ByteArrayOutputStream();
+        WireFormat.writeText(overlap, 10, A);
+        WireFormat.writeText(overlap, 11, LOCAL);
+        ByteArrayOutputStream none = new ByteArrayOutputStream();
+        WireFormat.writeBytes(none, 1, overlap.toByteArray());
+        kept.put("a", Base64.getEncoder().encodeToString(none.toByteArray()));
+        transitions.onState(playlist(LOCAL, 10_000, true));
+        assertNull(waiting);
+        assertEquals(List.of(), asked);
+    }
+
+    @Test
     public void mixesShortlyBeforeTheTransitionAndGoesOnAfterIt() {
         transitions.onState(playlist(LOCAL, 10_000, true));
         assertEquals(START_A - LiveTransitions.LEAD_MS - 10_000, delay);

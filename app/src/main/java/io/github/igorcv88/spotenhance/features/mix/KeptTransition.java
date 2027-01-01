@@ -35,6 +35,24 @@ record KeptTransition(byte[] encoded, String firstUri, String secondUri, String 
         }
     }
 
+    /** Whether a stored recipe is for this pair, also when it says that nothing should be mixed. */
+    static boolean belongsTo(String recipe, String first, String second) {
+        if (recipe == null) return false;
+        try {
+            byte[][] overlap = new byte[1][];
+            WireFormat.rewrite(Base64.getDecoder().decode(recipe.replace('-', '+').replace('_', '/')), (field, value) -> {
+                if (field == 1) overlap[0] = value;
+                return value;
+            });
+            // Without tracks it cannot be told; then the user's choice counts.
+            String a = overlap[0] == null ? null : WireFormat.text(overlap[0], 10);
+            String b = overlap[0] == null ? null : WireFormat.text(overlap[0], 11);
+            return (a == null || a.equals(first)) && (b == null || b.equals(second));
+        } catch (IllegalArgumentException unreadable) {
+            return true;
+        }
+    }
+
     /** Where the second track is when both tracks no longer overlap. */
     long endB() {
         return startB + durationMs;
