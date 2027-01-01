@@ -59,14 +59,14 @@ public final class NowPlayingGlassTest {
     }
 
     @Test
-    public void headerControlsAndFooterBecomeGlassAndAreRestoredOnPause() {
+    public void headerBecomesGlassWhileTheControlsStayPlain() {
         ExpandedNowPlayingController controller = new ExpandedNowPlayingController(ON, false);
         controller.onActivityResumed(activity);
         frame();
 
         assertTrue(sticky.getBackground() instanceof GlassSurface);
-        assertTrue(controls.getBackground() instanceof GlassSurface);
-        assertTrue(footer.getBackground() instanceof GlassSurface);
+        assertNull(controls.getBackground());
+        assertSame(footerNative, footer.getBackground());
 
         controller.onActivityPaused(activity);
         assertNull(sticky.getBackground());
