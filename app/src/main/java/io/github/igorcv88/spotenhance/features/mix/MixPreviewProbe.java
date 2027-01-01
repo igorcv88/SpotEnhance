@@ -1,6 +1,7 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -10,12 +11,13 @@ import java.util.function.LongSupplier;
 /**
  * Answers one question: does Spotify's own player mix a local file when the Mix editor asks for it?
  *
- * <p>Remembers the last local track played and puts it in place of the second track of an outgoing
+ * <p>When the last track played outside a preview was a local one, puts it in place of the second track of an outgoing
  * editor preview. Nothing is stored and the saved transition is never touched.</p>
  */
 final class MixPreviewProbe {
     static final long WATCH_MS = 30_000;
     private static final String PREVIEW_SIGNAL = "automix-preview";
+    private static final String PREVIEW_CONTEXT = "spotify:mixing:preview";
     private static final int MAX_VALUE = 400;
 
     private final Consumer<String> log;
@@ -30,10 +32,14 @@ final class MixPreviewProbe {
         this.clock = clock;
     }
 
-    synchronized void onPlayerState(String uri, String playback, Map<?, ?> metadata) {
-        if (PreviewTrackSwap.isLocal(uri) && !uri.equals(lastLocal)) {
-            lastLocal = uri;
-            log.accept("local track remembered: " + uri);
+    synchronized void onPlayerState(String contextUri, String uri, String playback, Map<?, ?> metadata) {
+        if (!PREVIEW_CONTEXT.equals(contextUri)) {
+            String local = PreviewTrackSwap.isLocal(uri) ? uri : null;
+            if (!Objects.equals(local, lastLocal)) {
+                lastLocal = local;
+                log.accept(local == null ? "catalog track played: previews stay original"
+                        : "local track remembered: " + local);
+            }
         }
         if (!watching) return;
         if (clock.getAsLong() - watchStart > WATCH_MS) {
@@ -53,7 +59,7 @@ final class MixPreviewProbe {
         watchStart = clock.getAsLong();
         lastState = null;
         if (lastLocal == null) {
-            log.accept("preview unchanged: play a local track first");
+            log.accept("preview sent unchanged (original second track)");
             return null;
         }
         String swapped = PreviewTrackSwap.swapSecondTrack(argument, lastLocal);

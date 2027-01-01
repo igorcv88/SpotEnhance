@@ -59,6 +59,8 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
                 "Lcom/spotify/player/model/ContextTrack;->uid()Ljava/lang/String;");
         putMethod(m, "mix.trackUri",
                 "Lcom/spotify/player/model/ContextTrack;->uri()Ljava/lang/String;");
+        putMethod(m, "mix.contextUri",
+                "Lcom/spotify/player/model/PlayerState;->contextUri()Ljava/lang/String;");
         putMethod(m, "mix.isPlaying", "Lcom/spotify/player/model/PlayerState;->isPlaying()Z");
         putMethod(m, "mix.isPaused", "Lcom/spotify/player/model/PlayerState;->isPaused()Z");
         putMethod(m, "mix.isBuffering", "Lcom/spotify/player/model/PlayerState;->isBuffering()Z");

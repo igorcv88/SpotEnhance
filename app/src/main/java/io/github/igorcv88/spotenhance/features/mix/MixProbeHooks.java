@@ -62,6 +62,7 @@ public final class MixProbeHooks {
         Method value = method(profile, "artwork.trackValue", loader);
         Method metadata = method(profile, "artwork.trackMetadata", loader);
         Method uri = method(profile, "mix.trackUri", loader);
+        Method context = method(profile, "mix.contextUri", loader);
         Method playing = method(profile, "mix.isPlaying", loader);
         Method paused = method(profile, "mix.isPaused", loader);
         Method buffering = method(profile, "mix.isBuffering", loader);
@@ -78,7 +79,7 @@ public final class MixProbeHooks {
                     Object current = value.invoke(optional);
                     String playback = "playing=" + playing.invoke(state) + " paused=" + paused.invoke(state)
                             + " buffering=" + buffering.invoke(state);
-                    probe.onPlayerState((String) uri.invoke(current), playback,
+                    probe.onPlayerState((String) context.invoke(state), (String) uri.invoke(current), playback,
                             metadata.invoke(current) instanceof Map<?, ?> map ? map : null);
                 } catch (Throwable unreadable) {
                     // States are frequent; one line is enough to explain a silent probe.

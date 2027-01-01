@@ -21,21 +21,25 @@ public final class MixPreviewProbeTest {
     private final MixPreviewProbe probe = new MixPreviewProbe(log::add, () -> now);
 
     @Test
-    public void swapsAPreviewOnlyAfterALocalTrackHasPlayed() {
+    public void theLastTrackPlayedOutsideAPreviewDecides() {
         String preview = PreviewTrackSwapTest.preview(TRACK, TRACK, true);
-        probe.onPlayerState(TRACK, "playing", Map.of());
+        probe.onPlayerState("spotify:playlist:x", TRACK, "playing", Map.of());
         assertNull(probe.onSignal("automix-preview", preview));
-        probe.onPlayerState(LOCAL, "playing", Map.of());
-        probe.onPlayerState(TRACK, "playing", Map.of());
+        probe.onPlayerState("spotify:playlist:x", LOCAL, "playing", Map.of());
         assertNotNull(probe.onSignal("automix-preview", preview));
+        // The preview plays a catalog track itself; that must not end the swap.
+        probe.onPlayerState("spotify:mixing:preview", TRACK, "playing", Map.of());
+        assertNotNull(probe.onSignal("automix-preview", preview));
+        probe.onPlayerState("spotify:playlist:x", TRACK, "playing", Map.of());
+        assertNull(probe.onSignal("automix-preview", preview));
     }
 
     @Test
     public void unchangedPreviewsAreLoggedTooSoBothCanBeCompared() {
-        probe.onPlayerState(TRACK, "playing", Map.of());
+        probe.onPlayerState("spotify:playlist:x", TRACK, "playing", Map.of());
         assertNull(probe.onSignal("automix-preview", PreviewTrackSwapTest.preview(TRACK, TRACK, true)));
         log.clear();
-        probe.onPlayerState(TRACK, "playing", Map.of("audio.fade_out_start_time", "0", "title", "Private title"));
+        probe.onPlayerState("spotify:playlist:x", TRACK, "playing", Map.of("audio.fade_out_start_time", "0", "title", "Private title"));
         assertEquals(1, log.size());
         assertTrue(log.get(0).contains("audio.fade_out_start_time=0"));
         assertTrue("other keys are named without their value", log.get(0).contains("[title]"));
@@ -44,7 +48,7 @@ public final class MixPreviewProbeTest {
 
     @Test
     public void neverTouchesOtherSignals() {
-        probe.onPlayerState(LOCAL, "playing", Map.of());
+        probe.onPlayerState("spotify:playlist:x", LOCAL, "playing", Map.of());
         String preview = PreviewTrackSwapTest.preview(TRACK, TRACK, true);
         assertNull(probe.onSignal("set-transition", preview));
         assertNull(probe.onSignal("stop-automix-preview", null));
@@ -53,17 +57,17 @@ public final class MixPreviewProbeTest {
 
     @Test
     public void logsDistinctStatesOnlyInTheWindowAfterASwap() {
-        probe.onPlayerState(LOCAL, "playing", Map.of());
+        probe.onPlayerState("spotify:playlist:x", LOCAL, "playing", Map.of());
         probe.onSignal("automix-preview", PreviewTrackSwapTest.preview(TRACK, TRACK, true));
         log.clear();
         Map<String, String> metadata = Map.of("audio.fade_in_start_time", "12000", "title", "Private title");
-        probe.onPlayerState(LOCAL, "playing", metadata);
-        probe.onPlayerState(LOCAL, "playing", metadata);
+        probe.onPlayerState("spotify:mixing:preview", LOCAL, "playing", metadata);
+        probe.onPlayerState("spotify:mixing:preview", LOCAL, "playing", metadata);
         assertEquals(1, log.size());
         assertTrue(log.get(0).contains("audio.fade_in_start_time=12000"));
         assertFalse(log.get(0).contains("Private title"));
         now = MixPreviewProbe.WATCH_MS + 1;
-        probe.onPlayerState(TRACK, "paused", Map.of());
+        probe.onPlayerState("spotify:mixing:preview", TRACK, "paused", Map.of());
         assertEquals(1, log.size());
     }
 }
