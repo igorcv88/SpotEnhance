@@ -80,6 +80,11 @@ public final class Profile_9_2_14_2576 extends ReflectionProfile {
         putMethod(m, "mix.trackDataStatus", "Lp/gm40;-><init>(ZLp/fm40;)V");
         putMethod(m, "mix.trackLength",
                 "Lp/usn;-><init>(JLjava/util/List;Ljava/util/List;Ljava/util/List;)V");
+        putMethod(m, "mix.trackIdentity",
+                "Lp/pqb0;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lp/oqb0;Ljava/util/List;)V");
+        putMethod(m, "mix.trackArtist", "Lp/mqb0;-><init>(Ljava/lang/String;Ljava/lang/String;)V");
+        putMethod(m, "mix.pageFailed", "Lp/p6j0;->k(Ljava/lang/Throwable;)V");
+        putMethod(m, "mix.editorPage", "Lp/oup0;->e()V");
         putMethod(m, "mix.messageBytes", "Lp/r7;->toByteArray()[B");
         putMethod(m, "mix.bytes", "Lp/fqd;->t()[B");
         putMethod(m, "mix.failedResult", "Lp/caa1;-><init>(Lp/aaa1;)V");

@@ -26,6 +26,9 @@ public final class MixHookAllowlistTest {
         assertTrue(MixHookAllowlist.isAllowed(computed, true));
         assertFalse(MixHookAllowlist.isAllowed(computed.replace("->p(", "->w("), true));
         assertTrue(MixHookAllowlist.isAllowed(PROFILE.methodTarget(MixProbeHooks.TRACK_DATA).descriptor(), true));
+        String failed = PROFILE.methodTarget(MixProbeHooks.PAGE_FAILED).descriptor();
+        assertTrue(MixHookAllowlist.isAllowed(failed, false));
+        assertFalse(MixHookAllowlist.isAllowed(failed, true));
         String save = PROFILE.methodTarget(MixProbeHooks.ITEM_SIGNAL).descriptor();
         assertTrue(MixHookAllowlist.isAllowed(save, true));
         assertFalse(MixHookAllowlist.isAllowed(save.replace("->v(", "->u("), true));

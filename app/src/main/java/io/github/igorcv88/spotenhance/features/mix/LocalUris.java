@@ -1,5 +1,7 @@
 package io.github.igorcv88.spotenhance.features.mix;
 
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
@@ -21,6 +23,26 @@ final class LocalUris {
             return Math.max(0, Integer.parseInt(uri.substring(uri.lastIndexOf(':') + 1))) * 1000L;
         } catch (NumberFormatException unknown) {
             return 0;
+        }
+    }
+
+    static String artist(String uri) {
+        return part(uri, 2);
+    }
+
+    static String title(String uri) {
+        return part(uri, 4);
+    }
+
+    /** Parts are spotify:local:artist:album:title:seconds, each one form-encoded and possibly empty. */
+    private static String part(String uri, int index) {
+        if (!isLocal(uri)) return "";
+        String[] parts = uri.split(":", -1);
+        if (parts.length <= index) return "";
+        try {
+            return URLDecoder.decode(parts[index], "UTF-8");
+        } catch (IllegalArgumentException | UnsupportedEncodingException unreadable) {
+            return parts[index];
         }
     }
 

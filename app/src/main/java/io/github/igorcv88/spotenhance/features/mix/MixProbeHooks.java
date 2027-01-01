@@ -27,6 +27,7 @@ public final class MixProbeHooks {
     public static final String ITEM_SIGNAL = "mix.itemSignal";
     public static final String COMPUTED = "mix.computedTransitions";
     public static final String TRACK_DATA = "mix.trackData";
+    public static final String PAGE_FAILED = "mix.pageFailed";
     private static final int MAX_COMPUTED_LOGS = 40;
     private static final int ITEM_ID = 0;
     private static final int ITEM_URI = 2;
@@ -55,7 +56,8 @@ public final class MixProbeHooks {
             installed.add(hook(loader, profile, ITEM_SIGNAL, true, saveGuard(loader, profile, gate)));
             installed.add(hook(loader, profile, PLAYLIST_ITEM, true, itemUnlocker(gate)));
             installed.add(hook(loader, profile, COMPUTED, true, computedCompleter(loader, profile)));
-            installed.add(hook(loader, profile, TRACK_DATA, true, lengthProvider(loader, profile)));
+            installed.add(hook(loader, profile, TRACK_DATA, true, trackDataProvider(loader, profile)));
+            installed.add(hook(loader, profile, PAGE_FAILED, false, failureObserver(loader, profile)));
             health.recordAttach(SURFACE);
             ModuleLog.info("Mix probe: active");
         } catch (Throwable failure) {
@@ -173,8 +175,20 @@ public final class MixProbeHooks {
         };
     }
 
-    /** The catalog has no data for local files; the length is the one part the URI itself holds. */
-    private static XC_MethodHook lengthProvider(ClassLoader loader, ReflectionProfile profile)
+    /** The page only says that something went wrong; the exception names what. */
+    private static XC_MethodHook failureObserver(ClassLoader loader, ReflectionProfile profile)
+            throws ReflectiveOperationException {
+        Class<?> editor = profile.resolveMethod("mix.editorPage", loader).getDeclaringClass();
+        return new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (editor.isInstance(param.thisObject)) ModuleLog.info("Mix probe: editor failed: " + param.args[0]);
+            }
+        };
+    }
+
+    /** The catalog has no data for local files; length, title and artist are in the URI itself. */
+    private static XC_MethodHook trackDataProvider(ClassLoader loader, ReflectionProfile profile)
             throws ReflectiveOperationException {
         Method type = method(profile, "mix.trackDataType", loader);
         Field value = profile.resolveField("mix.trackDataValue", loader);
@@ -182,6 +196,8 @@ public final class MixProbeHooks {
         Constructor<?> result = (Constructor<?>) profile.resolveMethod("mix.trackDataResult", loader);
         Constructor<?> status = (Constructor<?>) profile.resolveMethod("mix.trackDataStatus", loader);
         Constructor<?> length = (Constructor<?>) profile.resolveMethod("mix.trackLength", loader);
+        Constructor<?> identity = (Constructor<?>) profile.resolveMethod("mix.trackIdentity", loader);
+        Constructor<?> artist = (Constructor<?>) profile.resolveMethod("mix.trackArtist", loader);
         Set<String> missing = ConcurrentHashMap.newKeySet();
         return new XC_MethodHook() {
             @Override
@@ -191,19 +207,30 @@ public final class MixProbeHooks {
                 try {
                     if (param.getResult() == null || value.get(param.getResult()) != null) return;
                     Class<?> wanted = (Class<?>) type.invoke(param.args[1]);
-                    long durationMs = LocalUris.durationMs(uri);
-                    boolean provided = wanted == length.getDeclaringClass() && durationMs > 0;
+                    Object data = fromUri(wanted, uri);
                     if (missing.add(wanted.getName())) {
                         ModuleLog.info("Mix probe: no catalog data " + wanted.getName() + " for local tracks"
-                                + (provided ? ", length taken from the URI" : ""));
+                                + (data != null ? ", taken from the URI" : ""));
                     }
-                    if (!provided) return;
-                    // Kotlin stores a duration as nanoseconds shifted by one bit.
-                    Object data = length.newInstance(durationMs * 1_000_000L << 1, List.of(), List.of(), List.of());
+                    if (data == null) return;
                     param.setResult(result.newInstance(uri, data, status.newInstance(true, found)));
                 } catch (Throwable failure) {
                     ModuleLog.error("Mix probe: track data left unchanged", failure);
                 }
+            }
+
+            private Object fromUri(Class<?> wanted, String uri) throws ReflectiveOperationException {
+                long durationMs = LocalUris.durationMs(uri);
+                if (wanted == length.getDeclaringClass() && durationMs > 0) {
+                    // Kotlin stores a duration as nanoseconds shifted by one bit.
+                    return length.newInstance(durationMs * 1_000_000L << 1, List.of(), List.of(), List.of());
+                }
+                if (wanted == identity.getDeclaringClass()) {
+                    String name = LocalUris.artist(uri);
+                    List<?> artists = name.isEmpty() ? List.of() : List.of(artist.newInstance(name, ""));
+                    return identity.newInstance(LocalUris.title(uri), "", "", artists, null, List.of());
+                }
+                return null;
             }
         };
     }
