@@ -160,4 +160,51 @@ public final class ChromeControllersTest {
         controller.restoreAll();
         assertSame(nativeCardBg, miniBar.getBackground());
     }
+
+    @Test
+    public void miniPlayerClipsSquareCoverToCircleAndRestoresOnVideoOrRelease() {
+        Context ctx = RuntimeEnvironment.getApplication();
+        FrameLayout windowRoot = new FrameLayout(ctx);
+        FrameLayout miniBar = new FrameLayout(ctx);
+        miniBar.setBackground(new ColorDrawable(0xFF282430));
+
+        android.widget.ImageView cover = new android.widget.ImageView(ctx);
+        miniBar.addView(cover);
+        windowRoot.addView(miniBar);
+        windowRoot.layout(0, 0, 1080, 2400);
+        miniBar.layout(24, 2000, 1056, 2168);
+        cover.layout(16, 16, 152, 152);
+
+        FeatureHealth health = new FeatureHealth();
+        OriginalStateStore store = new OriginalStateStore();
+        BackdropCoordinator coordinator = new BackdropCoordinator(windowRoot, health);
+        GlassRenderer renderer = new GlassRenderer(health);
+        ConfigSnapshot config = ConfigSnapshot.bootstrapDefault().toBuilder()
+                .enabled(true)
+                .effectsEnabled(true)
+                .miniPlayerGlass(true)
+                .build();
+
+        MiniPlayerChromeController controller = new MiniPlayerChromeController(store, coordinator, renderer, health);
+        controller.bindMiniPlayer(miniBar, config);
+
+        assertTrue("cover must be clipped to circular outline", cover.getClipToOutline());
+        android.graphics.Outline outline = new android.graphics.Outline();
+        cover.getOutlineProvider().getOutline(cover, outline);
+        assertFalse(outline.isEmpty());
+        assertEquals(68f, outline.getRadius(), 0.5f);
+
+        SurfaceView video = new SurfaceView(ctx);
+        miniBar.addView(video);
+        video.layout(12, 12, 180, 108);
+        controller.refresh(miniBar, config);
+        assertFalse("video fallback restores cover outline", cover.getClipToOutline());
+
+        video.setVisibility(View.GONE);
+        controller.refresh(miniBar, config);
+        assertTrue(cover.getClipToOutline());
+
+        controller.restoreAll();
+        assertFalse("restoreAll clears circular cover clip", cover.getClipToOutline());
+    }
 }

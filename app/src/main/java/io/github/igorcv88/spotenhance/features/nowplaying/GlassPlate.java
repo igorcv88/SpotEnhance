@@ -28,8 +28,9 @@ final class GlassPlate extends Drawable {
     private static final float DIAMETER_DP = 42f;
     private static final float MIN_ICON_DP = 12f;
     private static final float MAX_ICON_DP = 72f;
-    /** Middle of the icon that a wide view, such as the name of a device, starts with. */
-    private static final float LEADING_ICON_DP = 15f;
+    /** Middle of the icon that a wide view, such as a Bluetooth device or Jam pill, starts with. */
+    private static final float LEADING_ICON_DP = 24f;
+    private static final float WIDE_ICON_DP = 52f;
     private static final int FILL_TOP = 0x0CFFFFFF;
     private static final int FILL_BOTTOM = 0x02000000;
     private static final int RIM_TOP = 0x60FFFFFF;
@@ -124,7 +125,12 @@ final class GlassPlate extends Drawable {
                 continue;
             }
             if (Math.min(width, height) < MIN_ICON_DP * density || height > MAX_ICON_DP * density) continue;
-            float middle = left + (width > MAX_ICON_DP * density ? LEADING_ICON_DP * density : width / 2);
+            boolean wide = width > Math.max(height * 1.25f, WIDE_ICON_DP * density);
+            float leading = Math.min(height / 2f, LEADING_ICON_DP * density);
+            boolean rtl = child.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                    || group.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            float middle = !wide ? left + width / 2f
+                    : rtl ? left + width - leading : left + leading;
             boolean known = out.stream().anyMatch(other -> Math.abs(other.x() - middle) < DIAMETER_DP * density / 2);
             if (!known) out.add(new Bubble(middle, top + height / 2, seen));
         }

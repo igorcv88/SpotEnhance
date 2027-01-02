@@ -65,7 +65,7 @@ public final class NowPlayingGlassTest {
         assertNull(sticky.getBackground());
         assertNull(controls.getBackground());
         assertSame(footerNative, footer.getBackground());
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 
     @Test
@@ -80,6 +80,6 @@ public final class NowPlayingGlassTest {
         frame();
 
         assertSame(footerNative, footer.getBackground());
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 }

@@ -18,7 +18,9 @@ public final class HeaderChrome {
     public static final List<DecorationSpec> SPECS = Collections.unmodifiableList(Arrays.asList(
             bar(Arrays.asList("browse_app_bar", "app_bar", "app_bar_layout",
                     "library_app_bar", "your_library_app_bar", "home_app_bar"), false, 200f, false),
-            bar(Arrays.asList("toolbar_wrapper", "library_toolbar", "your_library_toolbar"), false, 120f, false),
+            bar(Arrays.asList("toolbar_wrapper", "library_toolbar", "your_library_toolbar",
+                    "your_library_header", "library_header", "header_container", "sticky_header_container"),
+                    false, 140f, false),
             bar(Arrays.asList("toolbar"), false, 120f, true),
             bar(Arrays.asList("search_field_root"), true, 120f, false),
             // The round plate behind the back button of playlist, album and artist pages.

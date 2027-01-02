@@ -67,7 +67,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
     private static final float GLASS_DIM = 0.25f;
     private static final int LYRICS_CARD_COLOR = 0x33000000;
 
-    private enum Shape { SHEET, FLAT, CARD }
+    private enum Shape { SHEET, FLAT, CARD, BUTTON }
 
     private static final Map<String, Shape> SHEET_IDS = new LinkedHashMap<>();
 
@@ -316,12 +316,33 @@ public final class SheetChrome implements PageLifecycle.Listener {
             Map<View, Shape> wanted = new LinkedHashMap<>();
             if (!byId.isEmpty()) collect(decor, byId, wanted);
 
-            if (dialog && wanted.containsValue(Shape.SHEET)) {
-                // Avoid applying the alpha filter twice to nested sheet containers.
+            if (wanted.containsValue(Shape.SHEET)) {
+                int queueId = ViewTreeAdapter.identifierOf(decor, "queue_sheet");
+                float insetThreshold = 4f * decor.getResources().getDisplayMetrics().density;
+                // Keep a single sheet rim and hardware alpha layer for nested sheet containers.
                 for (View child : new ArrayList<>(wanted.keySet())) {
                     if (wanted.get(child) != Shape.SHEET) continue;
                     for (View v = child; v.getParent() instanceof View parent; v = parent) {
-                        if (wanted.get(parent) == Shape.SHEET) wanted.remove(parent);
+                        if (wanted.get(parent) != Shape.SHEET) continue;
+                        int childTop = ViewTreeAdapter.computeWindowRect(child).top;
+                        int parentTop = ViewTreeAdapter.computeWindowRect(parent).top;
+                        boolean outerStylable = dialog || solidColor(parent.getBackground()) != null;
+                        boolean keepOuter = outerStylable && ((queueId != 0 && child.getId() == queueId)
+                                || (childTop - parentTop > insetThreshold));
+                        if (keepOuter) {
+                            wanted.remove(child);
+                            break;
+                        } else {
+                            wanted.remove(parent);
+                        }
+                    }
+                }
+            }
+            if (config.isSurfaceEnabled(SHEETS)) {
+                int controlsId = ViewTreeAdapter.identifierOf(decor, "queue_controls_content_area");
+                if (controlsId != 0) {
+                    for (View view : new ArrayList<>(wanted.keySet())) {
+                        if (view.getId() == controlsId) collectQueueButtons(view, wanted);
                     }
                 }
             }
@@ -469,6 +490,15 @@ public final class SheetChrome implements PageLifecycle.Listener {
             SheetDrawable current = styled.get(view);
             Drawable background = view.getBackground();
             if (current != null && background == current) return;
+            float density = view.getResources().getDisplayMetrics().density;
+            if (shape == Shape.BUTTON) {
+                SheetDrawable drawable = SheetDrawable.glassButton(CARD_RADIUS_DP * density, density);
+                styled.put(view, drawable);
+                store.decorate(view, drawable);
+                store.clipDecorated(view, android.view.ViewOutlineProvider.BACKGROUND);
+                health.recordAttach(SHEETS);
+                return;
+            }
             Integer nativeColor = solidColor(background);
             boolean painted = nativeColor != null && (nativeColor >>> 24) != 0;
             int color;
@@ -496,17 +526,55 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 color = clearMenu && shape == Shape.SHEET ? android.graphics.Color.TRANSPARENT
                         : (nativeColor & 0x00FFFFFF) | ((blur ? GLASS_ALPHA : OPAQUE_ALPHA) << 24);
             }
-            float density = view.getResources().getDisplayMetrics().density;
             float top = shape == Shape.SHEET ? SHEET_RADIUS_DP * density
                     : shape == Shape.CARD ? CARD_RADIUS_DP * density : 0f;
             float bottom = shape == Shape.CARD ? top : 0f;
-            // The moving overlay already draws the rim above the panel contents.
-            SheetDrawable drawable = new SheetDrawable(color, top, bottom,
-                    clearMenu && shape == Shape.SHEET ? 0f : density);
+            // The moving overlay already draws the rim above blurred sheets; flat inner areas draw none.
+            float stroke = shape == Shape.FLAT || (blur && shape == Shape.SHEET) ? 0f : density;
+            SheetDrawable drawable = new SheetDrawable(color, top, bottom, stroke);
             styled.put(view, drawable);
             store.decorate(view, drawable);
             if (shape == Shape.SHEET) store.clipDecorated(view, android.view.ViewOutlineProvider.BACKGROUND);
             health.recordAttach(shape == Shape.CARD ? LYRICS : SHEETS);
+        }
+
+        private void collectQueueButtons(View container, Map<View, Shape> out) {
+            if (!(container instanceof ViewGroup group) || container.getWidth() <= 0) return;
+            float density = container.getResources().getDisplayMetrics().density;
+            float minW = 48f * density;
+            float maxW = container.getWidth() * 0.65f;
+            float minH = 36f * density;
+            float maxH = 120f * density;
+            collectQueueButtonsRecursive(group, minW, maxW, minH, maxH, 4, out);
+        }
+
+        private void collectQueueButtonsRecursive(
+                ViewGroup group, float minW, float maxW, float minH, float maxH, int depth, Map<View, Shape> out) {
+            if (depth <= 0 || SurfaceDecorator.holdsRecycledContent(group)) return;
+            float slop = 4f * group.getResources().getDisplayMetrics().density;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child.getVisibility() != View.VISIBLE || out.containsKey(child)) continue;
+                int w = child.getWidth();
+                int h = child.getHeight();
+                if (w >= minW && w <= maxW && h >= minH && h <= maxH
+                        && (child.isClickable() || child.getBackground() != null)) {
+                    // If a clickable wrapper holds a single full-size painted card child, style the card.
+                    if (child instanceof ViewGroup wrapper && wrapper.getChildCount() == 1) {
+                        View only = wrapper.getChildAt(0);
+                        if (only.getVisibility() == View.VISIBLE && only.getBackground() != null
+                                && only.getWidth() >= w - slop && only.getHeight() >= h - slop) {
+                            out.put(only, Shape.BUTTON);
+                            continue;
+                        }
+                    }
+                    out.put(child, Shape.BUTTON);
+                    continue;
+                }
+                if (child instanceof ViewGroup nested) {
+                    collectQueueButtonsRecursive(nested, minW, maxW, minH, maxH, depth - 1, out);
+                }
+            }
         }
 
         private void collect(View view, Map<Integer, Shape> byId, Map<View, Shape> out) {

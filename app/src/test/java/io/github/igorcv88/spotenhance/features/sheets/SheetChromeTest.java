@@ -314,4 +314,77 @@ public final class SheetChromeTest {
 
         assertEquals(1, chrome.windowCount());
     }
+
+    @Test
+    public void nestedQueueSheetGetsSingleOuterRimWithoutDoubleBorder() {
+        Drawable outerBg = shape(0xFF181818);
+        Drawable innerBg = shape(0xFF181818);
+        FrameLayout outer = add(root, R.id.bottom_sheet_container, outerBg);
+        FrameLayout inner = new FrameLayout(activity);
+        inner.setId(R.id.queue_sheet);
+        inner.setBackground(innerBg);
+        FrameLayout.LayoutParams innerLp = new FrameLayout.LayoutParams(1080, 860);
+        innerLp.topMargin = 40;
+        outer.addView(inner, innerLp);
+        layout(root);
+
+        SheetChrome chrome = chrome(ON);
+        chrome.onActivityResumed(activity);
+
+        assertTrue("outer container owns the sheet glass", outer.getBackground() instanceof SheetDrawable);
+        assertSame("inner queue_sheet must not add a second rounded rim", innerBg, inner.getBackground());
+        assertEquals(View.LAYER_TYPE_NONE, inner.getLayerType());
+
+        chrome.onActivityStopped(activity);
+        assertSame(outerBg, outer.getBackground());
+        assertSame(innerBg, inner.getBackground());
+    }
+
+    @Test
+    public void queueControlButtonsReceiveGlassBordersAndRestore() {
+        FrameLayout queue = add(root, R.id.queue_sheet, shape(0xFF121212));
+        FrameLayout controls = new FrameLayout(activity);
+        controls.setId(R.id.queue_controls_content_area);
+        Drawable controlsNative = new ColorDrawable(0xFF151515);
+        controls.setBackground(controlsNative);
+        queue.addView(controls, new FrameLayout.LayoutParams(1080, 120));
+
+        Drawable shuffleNative = shape(0xFF363636);
+        Drawable repeatNative = shape(0xFF363636);
+        Drawable timerNative = shape(0xFF363636);
+        Button shuffle = queueControlButton(controls, 20, shuffleNative);
+        Button repeat = queueControlButton(controls, 380, repeatNative);
+        Button timer = queueControlButton(controls, 740, timerNative);
+        layout(root);
+
+        SheetChrome chrome = chrome(ON);
+        chrome.onActivityResumed(activity);
+
+        assertEquals("flat controls area draws no top line", 0f,
+                ((SheetDrawable) controls.getBackground()).rimStrokePx(), 0f);
+        for (Button button : new Button[]{shuffle, repeat, timer}) {
+            assertTrue(button.getBackground() instanceof SheetDrawable);
+            SheetDrawable glass = (SheetDrawable) button.getBackground();
+            assertTrue("button uses translucent glass tile mode", glass.isGlassButton());
+            assertTrue("button draws thin semi-transparent border", glass.rimStrokePx() > 0f);
+            assertTrue(button.getClipToOutline());
+        }
+
+        chrome.onActivityStopped(activity);
+        assertSame(controlsNative, controls.getBackground());
+        assertSame(shuffleNative, shuffle.getBackground());
+        assertSame(repeatNative, repeat.getBackground());
+        assertSame(timerNative, timer.getBackground());
+        assertFalse(shuffle.getClipToOutline());
+    }
+
+    private Button queueControlButton(FrameLayout controls, int leftMargin, Drawable bg) {
+        Button button = new Button(activity);
+        button.setBackground(bg);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(320, 80);
+        lp.leftMargin = leftMargin;
+        lp.topMargin = 20;
+        controls.addView(button, lp);
+        return button;
+    }
 }

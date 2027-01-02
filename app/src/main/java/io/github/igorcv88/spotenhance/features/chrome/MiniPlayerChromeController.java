@@ -6,12 +6,16 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
+import android.widget.ImageView;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
@@ -43,10 +47,32 @@ public final class MiniPlayerChromeController {
     public static final String SURFACE_NAME = "miniplayer";
     /** As round as the cover in the corner allows. */
     private static final float CORNER_RADIUS_DP = 24f;
+    private static final float MIN_COVER_DP = 32f;
+    private static final Set<String> COVER_IDS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
+            "cover_art",
+            "cover_art_image",
+            "cover_image",
+            "album_art",
+            "artwork",
+            "now_playing_bar_cover_art",
+            "image"
+    )));
+    private static final ViewOutlineProvider CIRCLE_OUTLINE = new ViewOutlineProvider() {
+        @Override
+        public void getOutline(View view, Outline outline) {
+            int width = view.getWidth();
+            int height = view.getHeight();
+            int size = Math.max(1, Math.min(width, height));
+            int left = (width - size) / 2;
+            int top = (height - size) / 2;
+            outline.setOval(left, top, left + size, top + size);
+        }
+    };
 
     private static final class BoundMini {
         final GlassSurface surface;
         final FrameScheduler scheduler = new FrameScheduler();
+        final List<View> clippedCovers = new ArrayList<>(2);
         float cornerRadiusPx;
         boolean videoFallbackActive;
 
@@ -125,6 +151,7 @@ public final class MiniPlayerChromeController {
 
         if (config == null || !config.isSurfaceEnabled(SURFACE_NAME)) {
             coordinator.unregisterGlassHost(miniBar);
+            restoreCovers(entry);
             stateStore.applyNativeBackground(miniBar);
             return;
         }
@@ -138,6 +165,7 @@ public final class MiniPlayerChromeController {
         if (mediaMode == MediaSurfacePolicy.Mode.ACTIVE_VIDEO_SURFACE) {
             entry.videoFallbackActive = true;
             coordinator.unregisterGlassHost(miniBar);
+            restoreCovers(entry);
             stateStore.applyNativeBackground(miniBar);
             health.recordFallback(SURFACE_NAME, "active_video_surface");
             return;
@@ -164,6 +192,84 @@ public final class MiniPlayerChromeController {
             miniBar.invalidateOutline();
         }
         stateStore.decorate(miniBar, entry.surface);
+        clipCover(miniBar, entry, density);
+    }
+
+    private void clipCover(View miniBar, BoundMini entry, float density) {
+        List<View> targets = findCoverTargets(miniBar, density);
+        for (View prev : new ArrayList<>(entry.clippedCovers)) {
+            if (!targets.contains(prev)) {
+                stateStore.restore(prev);
+                entry.clippedCovers.remove(prev);
+            }
+        }
+        for (View target : targets) {
+            if (!entry.clippedCovers.contains(target)) {
+                stateStore.clipDecorated(target, CIRCLE_OUTLINE);
+                entry.clippedCovers.add(target);
+            } else {
+                target.invalidateOutline();
+            }
+        }
+    }
+
+    private void restoreCovers(BoundMini entry) {
+        for (View target : entry.clippedCovers) {
+            stateStore.restore(target);
+        }
+        entry.clippedCovers.clear();
+    }
+
+    private static List<View> findCoverTargets(View miniBar, float density) {
+        if (!(miniBar instanceof ViewGroup group)) return Collections.emptyList();
+        View cover = ViewTreeAdapter.findFirstByEntryNames(miniBar, COVER_IDS);
+        if (!(cover instanceof ImageView) || !isSquareCover(cover, density)) {
+            cover = findLeadingSquareImage(group, miniBar, density);
+        }
+        if (cover == null) return Collections.emptyList();
+        List<View> targets = new ArrayList<>(2);
+        targets.add(cover);
+        // Clip a tight square wrapper around the cover too so its corners do not peek behind the circle.
+        if (cover.getParent() instanceof View wrapper && wrapper != miniBar
+                && Math.abs(wrapper.getWidth() - cover.getWidth()) <= 4f * density
+                && Math.abs(wrapper.getHeight() - cover.getHeight()) <= 4f * density
+                && (wrapper.getBackground() != null || wrapper.getClipToOutline())) {
+            targets.add(wrapper);
+        }
+        return targets;
+    }
+
+    private static boolean isSquareCover(View view, float density) {
+        if (view.getVisibility() != View.VISIBLE) return false;
+        int w = view.getWidth();
+        int h = view.getHeight();
+        float minPx = MIN_COVER_DP * density;
+        return w >= minPx && h >= minPx && Math.abs(w - h) <= Math.max(w, h) * 0.25f;
+    }
+
+    private static View findLeadingSquareImage(ViewGroup group, View miniBar, float density) {
+        android.graphics.Rect barRect = ViewTreeAdapter.computeWindowRect(miniBar);
+        if (barRect.width() <= 0) return null;
+        boolean rtl = miniBar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        return findLeadingSquareImageRecursive(group, barRect, rtl, density);
+    }
+
+    private static View findLeadingSquareImageRecursive(
+            ViewGroup group, android.graphics.Rect barRect, boolean rtl, float density) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            if (child instanceof ImageView && isSquareCover(child, density)) {
+                android.graphics.Rect r = ViewTreeAdapter.computeWindowRect(child);
+                float relCenter = (r.exactCenterX() - barRect.left) / (float) barRect.width();
+                if (rtl ? relCenter > 0.65f : relCenter < 0.35f) return child;
+            }
+            if (child instanceof ViewGroup nested) {
+                View found = findLeadingSquareImageRecursive(nested, barRect, rtl, density);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     public synchronized void scanAndBindHierarchy(View windowRoot, ConfigSnapshot config) {
@@ -256,6 +362,7 @@ public final class MiniPlayerChromeController {
         entry.scheduler.detach();
         entry.surface.release();
         coordinator.unregisterGlassHost(view);
+        restoreCovers(entry);
         stateStore.restore(view);
     }
 
