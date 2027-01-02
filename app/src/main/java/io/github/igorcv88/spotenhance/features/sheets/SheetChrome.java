@@ -1,5 +1,6 @@
 package io.github.igorcv88.spotenhance.features.sheets;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -40,8 +41,8 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 
 /**
  * Restyles bottom sheets, context menus, queue chrome and the lyrics card in any host window.
- * Only backgrounds change, so dragging, dismissal, IME handling, hit-testing and accessibility
- * stay with the host. Dialog windows additionally get compositor blur when the system allows it.
+ * Track menus slide in on the dialog content. Dragging and dismissal stay with the host.
+ * Dialog windows additionally get compositor blur when the system allows it.
  *
  * <p>Ids come from the {@code 9.1.94.1929} resources. Dialogs that the host draws with Compose have
  * no backgrounds to replace; over a blurred screen their dark pixels become translucent instead.</p>
@@ -58,6 +59,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
     private static final int GLASS_ALPHA = 0xFF;
     /** The sheet of the track menu has no id. */
     private static final String PLAIN_SHEET = "com.spotify.bottomsheet.core.ScrollableContentWithHeaderLayout";
+    private static final long MENU_ENTER_MS = 440;
     private static final long REMOVAL_CHECK_MS = 700;
     /** A sheet inside a window counts as open from this part of the height; less is empty or only peeks out. */
     private static final float OPEN_PART = 0.2f;
@@ -166,6 +168,14 @@ public final class SheetChrome implements PageLifecycle.Listener {
         if (session != null) session.close(false);
     }
 
+    // Spotify first lays out a short spinner, then replaces it with the rows.
+    // Move from the last visible top towards the new target over the remaining
+    // part of the curve. A layout change alone must never advance the edge.
+    static float nextTop(float previous, float target, float before, float now) {
+        if (now >= 1f) return target;
+        return previous + (target - previous) * ((now - before) / (1f - before));
+    }
+
     private final class WindowSession implements ViewTreeObserver.OnGlobalLayoutListener,
             ViewTreeObserver.OnPreDrawListener,
             View.OnAttachStateChangeListener {
@@ -194,6 +204,57 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private View rimHost;
         private SheetDrawable rim;
         private String panelInfo;
+        private Integer savedAnimations;
+        private boolean entered;
+        private ValueAnimator entrance;
+        private View movingContent;
+        private float baseY, visibleTop, lastFraction;
+        private final int[] location = new int[2];
+
+        private void slideIn(View surface) {
+            if (!clearMenu || surface == null || surface.getHeight() <= 0 || decor.getHeight() <= 0) return;
+            if (!entered) {
+                entered = true;
+                if (!ValueAnimator.areAnimatorsEnabled()) {
+                    finishEntrance(false);
+                    return;
+                }
+                movingContent = decor.findViewById(android.R.id.content);
+                if (movingContent == null) {
+                    finishEntrance(false);
+                    return;
+                }
+                baseY = movingContent.getTranslationY();
+                decor.getLocationOnScreen(location);
+                visibleTop = location[1] + decor.getHeight();
+                entrance = ValueAnimator.ofFloat(0f, 1f);
+                entrance.setDuration(MENU_ENTER_MS);
+                entrance.addUpdateListener(animation -> decor.invalidate());
+                entrance.start();
+            }
+            if (entrance == null) return;
+            surface.getLocationOnScreen(location);
+            float target = location[1] - Math.round(movingContent.getTranslationY() - baseY);
+            float fraction = entrance.getAnimatedFraction();
+            visibleTop = nextTop(visibleTop, target, lastFraction, fraction);
+            lastFraction = fraction;
+            movingContent.setTranslationY(baseY + (visibleTop - target));
+            if (fraction >= 1f) finishEntrance(false);
+        }
+
+        private void finishEntrance(boolean detaching) {
+            if (entrance != null) {
+                entrance.cancel();
+                entrance = null;
+                movingContent.setTranslationY(baseY);
+                movingContent = null;
+            }
+            if (savedAnimations != null) {
+                if (detaching) window.getAttributes().windowAnimations = savedAnimations;
+                else window.setWindowAnimations(savedAnimations);
+                savedAnimations = null;
+            }
+        }
 
         // A background on the sheet is painted before opaque menu rows. Draw the
         // specular edge on top of those rows without changing their touch targets.
@@ -285,6 +346,14 @@ public final class SheetChrome implements PageLifecycle.Listener {
             clearMenu = dialog && behind.get() != null && wanted.entrySet().stream().anyMatch(entry ->
                     entry.getValue() == Shape.SHEET && (PLAIN_SHEET.equals(entry.getKey().getClass().getName())
                     || playerDialog && ViewTreeAdapter.identifierOf(decor, "queue_sheet") != entry.getKey().getId()));
+            // Suppress the window-level zoom before the first traversal. Only
+            // view translations are visible to the lens on the underlying page.
+            if (clearMenu && !entered && savedAnimations == null && ValueAnimator.areAnimatorsEnabled()) {
+                savedAnimations = window.getAttributes().windowAnimations;
+                window.setWindowAnimations(0);
+            } else if (!clearMenu) {
+                finishEntrance(false);
+            }
             for (Map.Entry<View, Shape> entry : wanted.entrySet()) {
                 style(entry.getKey(), entry.getValue(), blur);
             }
@@ -345,6 +414,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 }
                 else if (sheet.getLayerType() == View.LAYER_TYPE_HARDWARE) GlassLayer.remove(sheet);
             }
+            slideIn(surface);
             followRim(open ? surface : null);
             blurPages(open);
             View below = behind.get();
@@ -498,6 +568,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 tree.removeOnGlobalLayoutListener(this);
                 tree.removeOnPreDrawListener(this);
             }
+            finishEntrance(detaching);
             followRim(null);
             blurPages(false);
             pages.clear();

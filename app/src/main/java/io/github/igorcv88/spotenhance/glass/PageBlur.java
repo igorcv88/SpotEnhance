@@ -44,6 +44,7 @@ public final class PageBlur {
             uniform shader scene;
             uniform float4 box;
             uniform float panelHeight;
+            uniform float strength;
             half4 main(float2 p) {
                 float d = box.w;
                 float2 v = p - box.xy;
@@ -61,7 +62,7 @@ public final class PageBlur {
                 float lip = 1.0 - smoothstep(0.0, 92.0*d, v.y);
                 float2 offset = float2(-u*(0.085*box.z + 28.0*d*side),
                         d*(32.0*lip + 12.0*(1.0-u*u)) + (0.5-t)*min(panelHeight*0.09, 46.0*d));
-                half4 c = scene.eval(p + offset);
+                half4 c = scene.eval(p + offset * strength);
                 half shine = half(0.34*(1.0-smoothstep(0.0, 1.6*d, depth)));
                 return half4(mix(c.rgb, half3(c.a), shine), c.a) * half(smoothstep(0.0, 1.0, depth));
             }
@@ -174,6 +175,7 @@ public final class PageBlur {
             if (original == null) original = RenderEffect.createOffsetEffect(0, 0);
             lens.setFloatUniform("box", left + width / 2f, top, width / 2f, density);
             lens.setFloatUniform("panelHeight", height);
+            lens.setFloatUniform("strength", clearMenu ? 0.90f : 1f);
             RenderEffect glass = RenderEffect.createRuntimeShaderEffect(lens, "scene");
             float radius = Math.max(1f, 10f * density);
             RenderEffect blur = clearMenu

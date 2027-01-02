@@ -140,6 +140,16 @@ public final class SheetChromeTest {
     }
 
     @Test
+    public void menuKeepsItsVisibleTopWhenLoadingPanelGrows() {
+        float top = SheetChrome.nextTop(2400f, 2100f, 0f, .2f);
+        assertEquals(2340f, top, .001f);
+        assertEquals(top, SheetChrome.nextTop(top, 960f, .2f, .2f), .001f);
+        float middle = SheetChrome.nextTop(top, 960f, .2f, .6f);
+        assertEquals(1650f, middle, .001f);
+        assertEquals(960f, SheetChrome.nextTop(middle, 960f, .6f, 1f), 0f);
+    }
+
+    @Test
     public void playerMenuHasNoFillOrWindowDimAndRestoresOnDismissal() {
         Activity player = Robolectric.buildActivity(
                 com.spotify.nowplaying.musicinstallation.NowPlayingActivity.class).setup().get();
@@ -154,6 +164,7 @@ public final class SheetChromeTest {
         dialog.show();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         dialog.getWindow().setDimAmount(.6f);
+        int animationStyle = dialog.getWindow().getAttributes().windowAnimations;
         chrome.onDialogShown(dialog);
         View decor = dialog.getWindow().getDecorView();
         layout(decor);
@@ -164,6 +175,8 @@ public final class SheetChromeTest {
         dialog.dismiss();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         assertSame(nativePanel, sheet.getBackground());
+        assertEquals(animationStyle, dialog.getWindow().getAttributes().windowAnimations);
+        assertEquals(0f, decor.findViewById(android.R.id.content).getTranslationY(), 0f);
         assertEquals(.6f, dialog.getWindow().getAttributes().dimAmount, .001f);
         chrome.onActivityStopped(player);
     }
