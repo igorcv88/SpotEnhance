@@ -140,6 +140,16 @@ public final class SheetChromeTest {
     }
 
     @Test
+    public void menuUsesElapsedMillisecondsEvenAtTheOldScaledEndTime() {
+        assertEquals(0f, SheetChrome.menuFraction(0), 0f);
+        assertEquals(.245f, SheetChrome.menuFraction(145), .002f);
+        assertEquals(.5f, SheetChrome.menuFraction(220), .001f);
+        assertTrue(SheetChrome.menuFraction(439) < 1f);
+        assertEquals(1f, SheetChrome.menuFraction(440), 0f);
+        assertEquals(1f, SheetChrome.menuFraction(500), 0f);
+    }
+
+    @Test
     public void menuKeepsItsVisibleTopWhenLoadingPanelGrows() {
         float top = SheetChrome.nextTop(2400f, 2100f, 0f, .2f);
         assertEquals(2340f, top, .001f);
