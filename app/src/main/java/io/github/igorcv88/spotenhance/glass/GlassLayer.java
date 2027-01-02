@@ -16,18 +16,27 @@ public final class GlassLayer {
     private GlassLayer() {}
 
     public static ColorMatrix matrix() {
-        float gain = 1.3f;
+        return matrix(false);
+    }
+
+    static ColorMatrix matrix(boolean clear) {
+        // Reject dark row fills in the track menu without tinting the cover.
+        float gain = clear ? 1.25f : 1.3f;
         return new ColorMatrix(new float[]{
                 1, 0, 0, 0, 0,
                 0, 1, 0, 0, 0,
                 0, 0, 1, 0, 0,
-                0.30f * gain, 0.59f * gain, 0.11f * gain, DARK_ALPHA, 0});
+                0.30f * gain, 0.59f * gain, 0.11f * gain, clear ? 1f : DARK_ALPHA, clear ? -255f * gain : 0});
     }
 
     public static void apply(View view) {
+        apply(view, false);
+    }
+
+    public static void apply(View view, boolean clear) {
         if (view.getLayerType() == View.LAYER_TYPE_HARDWARE) return;
         Paint paint = new Paint();
-        paint.setColorFilter(new ColorMatrixColorFilter(matrix()));
+        paint.setColorFilter(new ColorMatrixColorFilter(matrix(clear)));
         view.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
     }
 

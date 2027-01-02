@@ -30,6 +30,7 @@ import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
 import io.github.igorcv88.spotenhance.bootstrap.FeatureHealth;
 import io.github.igorcv88.spotenhance.bootstrap.ModuleLog;
 import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
+import io.github.igorcv88.spotenhance.features.nowplaying.ExpandedNowPlayingController;
 import io.github.igorcv88.spotenhance.glass.GlassLayer;
 import io.github.igorcv88.spotenhance.glass.PageBlur;
 import io.github.igorcv88.spotenhance.host.MediaSurfacePolicy;
@@ -83,6 +84,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
     private final Predicate<Context> crossWindowBlur;
     private final Map<View, WindowSession> windows = new IdentityHashMap<>();
     /** Contents of the activity in front; what a dialog or translucent activity lies over. */
+    private boolean playerInFront;
     private WeakReference<View> front = new WeakReference<>(null);
 
     public SheetChrome(ConfigSnapshot config, FeatureHealth health) {
@@ -108,6 +110,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
         if (content != behind) attach(activity.getWindow(), activity, false, overlay, behind);
         else attach(activity.getWindow(), activity, false, overlay, null);
         front = new WeakReference<>(content);
+        playerInFront = ExpandedNowPlayingController.TARGET.equals(activity.getClass().getName());
     }
 
     @Override
@@ -170,6 +173,8 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private final View decor;
         private final Context context;
         private final boolean dialog;
+        private final boolean playerDialog;
+        private boolean clearMenu;
         /** Shown over another screen, which can be blurred. */
         private final boolean overlay;
         private View composed;
@@ -216,6 +221,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
             this.decor = decor;
             this.context = context;
             this.dialog = dialog;
+            playerDialog = dialog && behind != null && playerInFront;
         }
 
         @Override
@@ -276,6 +282,9 @@ public final class SheetChrome implements PageLifecycle.Listener {
             pages.addAll(under);
             boolean blurBelow = overlay && (behind.get() != null || crossWindowBlur.test(context));
             boolean blur = blurBelow || !pages.isEmpty();
+            clearMenu = dialog && behind.get() != null && wanted.entrySet().stream().anyMatch(entry ->
+                    entry.getValue() == Shape.SHEET && (PLAIN_SHEET.equals(entry.getKey().getClass().getName())
+                    || playerDialog && ViewTreeAdapter.identifierOf(decor, "queue_sheet") != entry.getKey().getId()));
             for (Map.Entry<View, Shape> entry : wanted.entrySet()) {
                 style(entry.getKey(), entry.getValue(), blur);
             }
@@ -328,7 +337,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 boolean glass = blursBelow || !pages.isEmpty() && isOpen(sheet);
                 open |= glass;
                 if (glass) {
-                    GlassLayer.apply(sheet);
+                    GlassLayer.apply(sheet, clearMenu);
                     if (sheet.isShown() && (surface == null || sheet.getWidth() > surface.getWidth()
                             || sheet.getWidth() == surface.getWidth() && sheet.getHeight() > surface.getHeight())) {
                         surface = sheet;
@@ -339,7 +348,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
             followRim(open ? surface : null);
             blurPages(open);
             View below = behind.get();
-            if (blurred && below != null) PageBlur.follow(below, this, surface);
+            if (blurred && below != null) PageBlur.follow(below, this, surface, clearMenu);
             for (View page : pages) PageBlur.follow(page, this, surface);
             return true;
         }
@@ -414,13 +423,16 @@ public final class SheetChrome implements PageLifecycle.Listener {
                         && background == null) {
                     nativeColor = 0xFF17171A;
                 } else if (!painted) return;
-                color = (nativeColor & 0x00FFFFFF) | ((blur ? GLASS_ALPHA : OPAQUE_ALPHA) << 24);
+                color = clearMenu && shape == Shape.SHEET ? android.graphics.Color.TRANSPARENT
+                        : (nativeColor & 0x00FFFFFF) | ((blur ? GLASS_ALPHA : OPAQUE_ALPHA) << 24);
             }
             float density = view.getResources().getDisplayMetrics().density;
             float top = shape == Shape.SHEET ? SHEET_RADIUS_DP * density
                     : shape == Shape.CARD ? CARD_RADIUS_DP * density : 0f;
             float bottom = shape == Shape.CARD ? top : 0f;
-            SheetDrawable drawable = new SheetDrawable(color, top, bottom, density);
+            // The moving overlay already draws the rim above the panel contents.
+            SheetDrawable drawable = new SheetDrawable(color, top, bottom,
+                    clearMenu && shape == Shape.SHEET ? 0f : density);
             styled.put(view, drawable);
             store.decorate(view, drawable);
             if (shape == Shape.SHEET) store.clipDecorated(view, android.view.ViewOutlineProvider.BACKGROUND);
@@ -450,13 +462,19 @@ public final class SheetChrome implements PageLifecycle.Listener {
          *               removed, where only the values kept for a later show need resetting
          */
         private void setBlur(boolean enable, boolean notify) {
-            if (enable == blurred) return;
+            if (enable == blurred) {
+                if (enable) {
+                    float dim = clearMenu ? 0f : Math.min(savedDim, GLASS_DIM);
+                    if (window.getAttributes().dimAmount != dim) window.setDimAmount(dim);
+                }
+                return;
+            }
             WindowManager.LayoutParams attributes = window.getAttributes();
             View page = behind.get();
             PageBlur.setSheet(page, this, enable);
             if (enable) {
                 savedDim = attributes.dimAmount;
-                attributes.dimAmount = Math.min(savedDim, GLASS_DIM);
+                attributes.dimAmount = clearMenu ? 0f : Math.min(savedDim, GLASS_DIM);
                 hadBlurFlag = (attributes.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
                 savedBlurRadius = attributes.getBlurBehindRadius();
                 if (page != null) attributes.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;

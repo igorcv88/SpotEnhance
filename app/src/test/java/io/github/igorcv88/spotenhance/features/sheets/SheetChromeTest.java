@@ -140,6 +140,35 @@ public final class SheetChromeTest {
     }
 
     @Test
+    public void playerMenuHasNoFillOrWindowDimAndRestoresOnDismissal() {
+        Activity player = Robolectric.buildActivity(
+                com.spotify.nowplaying.musicinstallation.NowPlayingActivity.class).setup().get();
+        player.setContentView(new FrameLayout(player));
+        SheetChrome chrome = chrome(ON);
+        chrome.onActivityResumed(player);
+        Dialog dialog = new Dialog(player);
+        FrameLayout content = new FrameLayout(dialog.getContext());
+        dialog.setContentView(content);
+        Drawable nativePanel = new ColorDrawable(0xFF202020);
+        FrameLayout sheet = add(content, R.id.design_bottom_sheet, nativePanel);
+        dialog.show();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        dialog.getWindow().setDimAmount(.6f);
+        chrome.onDialogShown(dialog);
+        View decor = dialog.getWindow().getDecorView();
+        layout(decor);
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        assertEquals(Color.TRANSPARENT, ((SheetDrawable) sheet.getBackground()).fillColor());
+        assertEquals(0f, dialog.getWindow().getAttributes().dimAmount, 0f);
+        assertTrue(sheet.getClipToOutline());
+        dialog.dismiss();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertSame(nativePanel, sheet.getBackground());
+        assertEquals(.6f, dialog.getWindow().getAttributes().dimAmount, .001f);
+        chrome.onActivityStopped(player);
+    }
+
+    @Test
     public void dialogWithTransparentPanelDoesNotApplyGlassToTheEntireWindow() {
         SheetChrome chrome = chrome(ON);
         chrome.onActivityResumed(activity);

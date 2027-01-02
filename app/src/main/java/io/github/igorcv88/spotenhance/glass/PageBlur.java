@@ -32,6 +32,7 @@ public final class PageBlur {
     private Object lensOwner;
     private RuntimeShader lens;
     private boolean unsupported;
+    private boolean clearMenu;
     private int left, top, width, height;
     private RenderEffect original;
     private final int[] origin = new int[2];
@@ -95,6 +96,10 @@ public final class PageBlur {
 
     /** Track the actual sheet, including drag reversals and windows with different origins. */
     public static void follow(View page, Object owner, View sheet) {
+        follow(page, owner, sheet, false);
+    }
+
+    public static void follow(View page, Object owner, View sheet, boolean clearMenu) {
         PageBlur state = PAGES.get(page);
         if (state == null || state.lensOwner != owner || state.unsupported) return;
         if (sheet == null || sheet.getWidth() <= 0 || sheet.getHeight() <= 0) {
@@ -108,8 +113,9 @@ public final class PageBlur {
         sheet.getLocationOnScreen(state.panel);
         int x = state.panel[0] - state.origin[0];
         int y = state.panel[1] - state.origin[1];
-        if (state.left == x && state.top == y
+        if (state.clearMenu == clearMenu && state.left == x && state.top == y
                 && state.width == sheet.getWidth() && state.height == sheet.getHeight()) return;
+        state.clearMenu = clearMenu;
         state.left = x;
         state.top = y;
         state.width = sheet.getWidth();
@@ -169,7 +175,11 @@ public final class PageBlur {
             lens.setFloatUniform("box", left + width / 2f, top, width / 2f, density);
             lens.setFloatUniform("panelHeight", height);
             RenderEffect glass = RenderEffect.createRuntimeShaderEffect(lens, "scene");
-            RenderEffect filtered = RenderEffect.createChainEffect(glass, effect(Math.max(1f, 10f * density)));
+            float radius = Math.max(1f, 10f * density);
+            RenderEffect blur = clearMenu
+                    ? RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                    : effect(radius);
+            RenderEffect filtered = RenderEffect.createChainEffect(glass, blur);
             page.setRenderEffect(RenderEffect.createBlendModeEffect(original, filtered, BlendMode.SRC_OVER));
         } catch (RuntimeException unavailable) {
             io.github.igorcv88.spotenhance.bootstrap.ModuleLog.error("Sheet lens unavailable", unavailable);
