@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -168,6 +169,13 @@ public final class SheetChrome implements PageLifecycle.Listener {
         if (session != null) session.close(false);
     }
 
+    // Elapsed uptime keeps the slide independent of Android's animator duration scale.
+    static float menuFraction(long elapsedMs) {
+        if (elapsedMs <= 0) return 0f;
+        if (elapsedMs >= MENU_ENTER_MS) return 1f;
+        return (float) (0.5 - 0.5 * Math.cos(Math.PI * elapsedMs / MENU_ENTER_MS));
+    }
+
     // Spotify first lays out a short spinner, then replaces it with the rows.
     // Move from the last visible top towards the new target over the remaining
     // part of the curve. A layout change alone must never advance the edge.
@@ -206,14 +214,16 @@ public final class SheetChrome implements PageLifecycle.Listener {
         private String panelInfo;
         private Integer savedAnimations;
         private boolean entered;
-        private ValueAnimator entrance;
+        private long entranceStart;
         private View movingContent;
         private float baseY, visibleTop, lastFraction;
         private final int[] location = new int[2];
 
-        private void slideIn(View surface) {
+        private void slideIn(View surface, boolean drawing) {
             if (!clearMenu || surface == null || surface.getHeight() <= 0 || decor.getHeight() <= 0) return;
             if (!entered) {
+                // sync() also updates the glass during layout, before a frame is ready.
+                if (!drawing) return;
                 entered = true;
                 if (!ValueAnimator.areAnimatorsEnabled()) {
                     finishEntrance(false);
@@ -227,25 +237,26 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 baseY = movingContent.getTranslationY();
                 decor.getLocationOnScreen(location);
                 visibleTop = location[1] + decor.getHeight();
-                entrance = ValueAnimator.ofFloat(0f, 1f);
-                entrance.setDuration(MENU_ENTER_MS);
-                entrance.addUpdateListener(animation -> decor.invalidate());
-                entrance.start();
+                entranceStart = SystemClock.uptimeMillis();
             }
-            if (entrance == null) return;
+            if (movingContent == null) return;
             surface.getLocationOnScreen(location);
             float target = location[1] - Math.round(movingContent.getTranslationY() - baseY);
-            float fraction = entrance.getAnimatedFraction();
+            long elapsed = SystemClock.uptimeMillis() - entranceStart;
+            float fraction = drawing ? menuFraction(elapsed) : lastFraction;
             visibleTop = nextTop(visibleTop, target, lastFraction, fraction);
             lastFraction = fraction;
             movingContent.setTranslationY(baseY + (visibleTop - target));
-            if (fraction >= 1f) finishEntrance(false);
+            if (fraction >= 1f) {
+                finishEntrance(false);
+                ModuleLog.info("Sheet: track menu slide completed in " + elapsed + " ms");
+            } else if (drawing) {
+                decor.postInvalidateOnAnimation();
+            }
         }
 
         private void finishEntrance(boolean detaching) {
-            if (entrance != null) {
-                entrance.cancel();
-                entrance = null;
+            if (movingContent != null) {
                 movingContent.setTranslationY(baseY);
                 movingContent = null;
             }
@@ -382,7 +393,7 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 });
             }
             setBlur(blurBelow && (sheetStyled || content != null), true);
-            onPreDraw();
+            updateGlass(false);
             note(wanted, content);
         }
 
@@ -400,6 +411,11 @@ public final class SheetChrome implements PageLifecycle.Listener {
         /** Sheets inside a window slide without a layout pass. */
         @Override
         public boolean onPreDraw() {
+            updateGlass(true);
+            return true;
+        }
+
+        private void updateGlass(boolean drawing) {
             boolean open = false;
             View surface = composed != null && composed.getHeight() < decor.getHeight() ? composed : null;
             for (View sheet : sheets) {
@@ -414,13 +430,12 @@ public final class SheetChrome implements PageLifecycle.Listener {
                 }
                 else if (sheet.getLayerType() == View.LAYER_TYPE_HARDWARE) GlassLayer.remove(sheet);
             }
-            slideIn(surface);
+            slideIn(surface, drawing);
             followRim(open ? surface : null);
             blurPages(open);
             View below = behind.get();
             if (blurred && below != null) PageBlur.follow(below, this, surface, clearMenu);
             for (View page : pages) PageBlur.follow(page, this, surface);
-            return true;
         }
 
         private boolean isOpen(View sheet) {
