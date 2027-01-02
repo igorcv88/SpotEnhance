@@ -53,6 +53,7 @@ def members(dex):
         out[name] = (methods, fields)
     return out
 
+PRIMITIVES = {'boolean': 'Z', 'byte': 'B', 'int': 'I', 'long': 'J', 'float': 'F', 'double': 'D'}
 apk, profile = sys.argv[1], open(sys.argv[2], encoding='utf-8').read()
 classes = {}
 with zipfile.ZipFile(apk) as z:
@@ -67,7 +68,7 @@ for key, desc in re.findall(r'putMethod\(m,\s*"([^"]+)",\s*"([^"]+)"\)', profile
     if not found: print('MISSING method', key, desc)
 for key, cls, name, ftype in re.findall(r'putField\(f,\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"', profile):
     got = classes.get('L%s;' % cls.replace('.', '/'), (set(), {}))[1].get(name)
-    found = got == 'L%s;' % ftype.replace('.', '/')
+    found = got == PRIMITIVES.get(ftype, 'L%s;' % ftype.replace('.', '/'))
     ok += found; bad += not found
     if not found: print('MISSING field', key, cls, name, got)
 print('%d found, %d missing, %d classes' % (ok, bad, len(classes)))

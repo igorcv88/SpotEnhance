@@ -30,7 +30,7 @@ final class SheetDrawable extends Drawable {
         fill.setColor(color);
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(strokePx);
-        rim.setColor(0x33FFFFFF);
+        rim.setColor(0x85FFFFFF);
     }
 
     int fillColor() {
@@ -45,9 +45,10 @@ final class SheetDrawable extends Drawable {
 
     @Override
     public void draw(Canvas canvas) {
-        canvas.drawPath(shape, fill);
+        if (alpha != 0) canvas.drawPath(shape, fill);
+        if (rim.getStrokeWidth() == 0f) return;
         int save = canvas.save();
-        canvas.clipRect(getBounds().left, getBounds().top, getBounds().right,
+        if (alpha != 0) canvas.clipRect(getBounds().left, getBounds().top, getBounds().right,
                 getBounds().top + Math.max(radii[0], rim.getStrokeWidth() * 2f));
         canvas.drawPath(shape, rim);
         canvas.restoreToCount(save);

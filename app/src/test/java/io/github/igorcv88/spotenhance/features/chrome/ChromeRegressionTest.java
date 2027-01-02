@@ -204,6 +204,53 @@ public final class ChromeRegressionTest {
         assertEquals(0xFF224466, ((ColorDrawable) mini.getBackground()).getColor());
     }
 
+    /** On the first opening the frame exists before the card, which then hid the glass. */
+    @Test
+    public void theCardGetsTheGlassEvenWhenItsFrameWasThereFirst() {
+        SpotifyMainActivity activity = Robolectric.buildActivity(SpotifyMainActivity.class).setup().get();
+        MainLayoutContentContainerView frame = new MainLayoutContentContainerView(activity);
+        frame.setId(io.github.igorcv88.spotenhance.R.id.now_playing_view_container);
+        activity.setContentView(frame, new FrameLayout.LayoutParams(600, 192));
+        VisualHost host = new VisualHost(new FeatureHealth(), new FrameMetrics(), enabled());
+        host.onActivityResumed(activity);
+        host.onHostMiniBackgroundChanged(frame);
+        org.junit.Assert.assertFalse(frame.getBackground() instanceof GlassSurface);
+
+        FrameLayout card = new FrameLayout(activity);
+        card.setId(io.github.igorcv88.spotenhance.R.id.now_playing_bar_layout);
+        Drawable black = new ColorDrawable(0xFF101010);
+        card.setBackground(black);
+        frame.addView(card, new FrameLayout.LayoutParams(600, 168));
+        activity.getWindow().getDecorView().getViewTreeObserver().dispatchOnGlobalLayout();
+
+        assertTrue(card.getBackground() instanceof GlassSurface);
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) frame.getLayoutParams();
+        assertTrue(params.leftMargin > 0 && params.leftMargin == params.rightMargin);
+        host.onActivityStopped(activity);
+        assertSame(black, card.getBackground());
+        assertEquals(0, ((FrameLayout.LayoutParams) frame.getLayoutParams()).leftMargin);
+    }
+
+    @Test
+    public void navigationBarFloatsAndReturnsToItsPlace() {
+        SpotifyMainActivity activity = Robolectric.buildActivity(SpotifyMainActivity.class).setup().get();
+        FrameLayout nav = new FrameLayout(activity);
+        nav.setId(io.github.igorcv88.spotenhance.R.id.navigation_bar);
+        activity.setContentView(nav, new FrameLayout.LayoutParams(600, 144));
+        VisualHost host = new VisualHost(new FeatureHealth(), new FrameMetrics(), enabled());
+        host.onActivityResumed(activity);
+        for (int i = 0; i < 5; i++) activity.getWindow().getDecorView().getViewTreeObserver().dispatchOnGlobalLayout();
+
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) nav.getLayoutParams();
+        assertTrue(params.leftMargin > 0 && params.bottomMargin > 0);
+        int padding = nav.getPaddingTop();
+        assertTrue(padding > 0 && padding == nav.getPaddingBottom());
+
+        host.onActivityStopped(activity);
+        assertEquals(0, params.leftMargin + params.rightMargin + params.bottomMargin);
+        assertEquals(0, nav.getPaddingTop() + nav.getPaddingLeft());
+    }
+
     @Test
     public void sharedContainerClassAloneIsNotTreatedAsTheMiniPlayer() {
         // Spotify reuses this class for the navigation bar, banners and agent containers.

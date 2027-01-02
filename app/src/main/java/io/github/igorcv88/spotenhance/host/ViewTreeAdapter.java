@@ -36,15 +36,18 @@ public final class ViewTreeAdapter {
 
     public static final Set<String> GRADIENT_IDS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "bottom_gradient",
+            "bottom_gradient_black_fade",
             "navigation_gradient"
     )));
 
     public static final Set<String> MINI_PLAYER_IDS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "now_playing_bar_layout",
             "now_playing_mini_container",
-            "now_playing_view_container",
             "floating_now_playing_bar"
     )));
+
+    /** Frame around the mini player's card. It exists before the card does and is taller than it. */
+    public static final Set<String> MINI_PLAYER_FRAME_IDS = Collections.singleton("now_playing_view_container");
 
     private ViewTreeAdapter() {}
 

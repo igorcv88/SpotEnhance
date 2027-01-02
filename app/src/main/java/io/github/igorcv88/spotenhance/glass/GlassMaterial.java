@@ -12,9 +12,9 @@ import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
  * presets so dark AMOLED stays dark and colours never turn milky grey).</p>
  */
 public final class GlassMaterial {
-    public static final float MAX_BAND_DP = 28f;
-    public static final float MAX_BAND_FRACTION = 0.42f;
-    public static final float MAX_SHIFT_FRACTION = 0.56f;
+    public static final float MAX_BAND_DP = 16f;
+    public static final float MAX_BAND_FRACTION = 0.22f;
+    public static final float MAX_SHIFT_FRACTION = 0.40f;
     public static final float MARGIN_DP = 24f;
 
     public final float blurPx;
@@ -81,7 +81,7 @@ public final class GlassMaterial {
 
         float blurDp = frosted
                 ? 18f + (c.blur / 100f) * 10f
-                : (clear ? 1.2f + (c.blur / 100f) * 4f : (float) (28.0 * Math.pow(c.blur / 100.0, 0.92)));
+                : (clear ? 1.2f + (c.blur / 100f) * 4f : (c.blur == 0 ? 0f : (float) (9.0 + 20.0 * Math.pow(c.blur / 100.0, 0.92))));
         float blurPx = blurDp * d;
 
         float bandPx = 0f;
@@ -94,7 +94,7 @@ public final class GlassMaterial {
                 bandPx = Math.min(bandPx, Math.max(cornerRadiusPx, shortSide * 0.25f));
             }
             shiftPx = bandPx * MAX_SHIFT_FRACTION;
-            disp = (c.dispersion / 100f) * 0.45f;
+            disp = (c.dispersion / 100f) * 0.15f;
         }
 
         // Preserve chromaticity: never desaturate (< 1.0); gently boost vibrancy through blur
@@ -102,8 +102,8 @@ public final class GlassMaterial {
 
         // Neutral wash: black in dark mode (zero grey milky veil on AMOLED), white in light mode
         int baseRgb = darkTheme ? Color.BLACK : Color.WHITE;
-        float maxWash = frosted ? 0.36f : (clear ? 0.10f : 0.20f);
-        float washAlpha = Math.min(maxWash, (c.tint / 100f) * (frosted ? 0.42f : 0.28f));
+        float maxWash = frosted ? 0.36f : (clear ? 0.10f : 0.34f);
+        float washAlpha = Math.min(maxWash, (c.tint / 100f) * (frosted ? 0.42f : (clear ? 0.28f : 0.80f)));
 
         float edgeFactor = c.edgeHighlight / 100f;
         float strokePx = 1.15f * d;

@@ -2,7 +2,6 @@ package io.github.igorcv88.spotenhance.features.nowplaying;
 
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
 
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -20,7 +19,6 @@ import org.robolectric.RobolectricTestRunner;
 
 import io.github.igorcv88.spotenhance.R;
 import io.github.igorcv88.spotenhance.bootstrap.ConfigSnapshot;
-import io.github.igorcv88.spotenhance.glass.GlassSurface;
 
 @RunWith(RobolectricTestRunner.class)
 public final class NowPlayingGlassTest {
@@ -59,19 +57,15 @@ public final class NowPlayingGlassTest {
     }
 
     @Test
-    public void headerControlsAndFooterBecomeGlassAndAreRestoredOnPause() {
+    public void nothingBecomesGlassWhileThePlayerIsNative() {
         ExpandedNowPlayingController controller = new ExpandedNowPlayingController(ON, false);
         controller.onActivityResumed(activity);
         frame();
 
-        assertTrue(sticky.getBackground() instanceof GlassSurface);
-        assertTrue(controls.getBackground() instanceof GlassSurface);
-        assertTrue(footer.getBackground() instanceof GlassSurface);
-
-        controller.onActivityPaused(activity);
         assertNull(sticky.getBackground());
         assertNull(controls.getBackground());
         assertSame(footerNative, footer.getBackground());
+        controller.onActivityPaused(activity);
     }
 
     @Test

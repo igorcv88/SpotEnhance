@@ -33,13 +33,14 @@ public final class ManifestAndScopeTest {
     }
 
     @Test
-    public void manifestDeclaresXposedApi82AndExclusiveSpotifyScope() throws Exception {
+    public void manifestDeclaresSharedPreferencesAndExclusiveSpotifyScope() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         ApplicationInfo appInfo = context.getPackageManager().getApplicationInfo(
                 context.getPackageName(), PackageManager.GET_META_DATA);
         assertNotNull(appInfo.metaData);
         assertTrue(appInfo.metaData.getBoolean("xposedmodule"));
-        assertEquals(82, appInfo.metaData.getInt("xposedminversion"));
+        // 93 opts in to the preferences LSPosed shares with the host.
+        assertEquals(93, appInfo.metaData.getInt("xposedminversion"));
         assertTrue(appInfo.metaData.getBoolean("xposedsharedprefs"));
 
         int scopeRes = appInfo.metaData.getInt("xposedscope");

@@ -8,7 +8,10 @@ import static org.junit.Assert.fail;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
 import android.database.Cursor;
+import android.net.Uri;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -48,6 +51,25 @@ public final class ConfigAndTransportTest {
         ConfigSnapshot fallback = ConfigSnapshot.fromJson("{malformed-json");
         assertNotNull(fallback);
         assertFalse(fallback.effectsEnabled);
+    }
+
+    @Test
+    public void snapshotIsRevealedOnlyToSpotifyAndOnlyForReading() {
+        StringBuilder grants = new StringBuilder();
+        ConfigTransport.revealToSpotify(new ContextWrapper(RuntimeEnvironment.getApplication()) {
+            @Override
+            public void grantUriPermission(String toPackage, Uri uri, int modeFlags) {
+                grants.append(toPackage).append(' ').append(uri).append(' ').append(modeFlags);
+            }
+        });
+        assertEquals("com.spotify.music " + ConfigTransport.SNAPSHOT_URI + " "
+                + Intent.FLAG_GRANT_READ_URI_PERMISSION, grants.toString());
+        ConfigTransport.revealToSpotify(new ContextWrapper(RuntimeEnvironment.getApplication()) {
+            @Override
+            public void grantUriPermission(String toPackage, Uri uri, int modeFlags) {
+                throw new SecurityException("Spotify is not installed");
+            }
+        });
     }
 
     @Test

@@ -2,6 +2,8 @@ package io.github.igorcv88.spotenhance.bootstrap;
 
 import android.app.Application;
 import android.app.Dialog;
+import io.github.igorcv88.spotenhance.features.library.HostSearch;
+import io.github.igorcv88.spotenhance.features.mix.MixProbeHooks;
 import io.github.igorcv88.spotenhance.features.sheets.SheetChrome;
 import io.github.igorcv88.spotenhance.features.nowplaying.ExpandedNowPlayingController;
 import android.content.Context;
@@ -18,6 +20,7 @@ import io.github.igorcv88.spotenhance.compat.TargetResolver;
 import io.github.igorcv88.spotenhance.settings.ConfigTransport;
 import io.github.igorcv88.spotenhance.telemetry.FrameMetrics;
 import io.github.igorcv88.spotenhance.telemetry.LifecycleMetrics;
+import io.github.igorcv88.spotenhance.telemetry.ThreadReport;
 
 /**
  * Xposed API 82 entry point.
@@ -85,9 +88,15 @@ public final class XposedEntry implements IXposedHookLoadPackage, IXposedHookZyg
             }
             ConfigSnapshot config = ConfigTransport.loadInHost(context);
             FrameMetrics.setDiagnosticsEnabled(config.diagnosticsEnabled);
+            ThreadReport.install(application);
+            if (config.isMixLocalProbeEnabled()) {
+                HostSearch search = HostSearch.install(application, classLoader, resolution.profile());
+                MixProbeHooks.install(classLoader, resolution.profile(), health, search);
+            }
             if (!config.enabled || !config.effectsEnabled) {
                 ModuleLog.info("Bootstrap attached (profile=" + identity.versionName
-                        + ", effectsEnabled=" + config.effectsEnabled + "); Spotify UI unaltered.");
+                        + ", effectsEnabled=" + config.effectsEnabled
+                        + ", mixLocalProbe=" + config.mixLocalProbe + "); Spotify UI unaltered.");
                 return;
             }
             pageLifecycle.install(application);

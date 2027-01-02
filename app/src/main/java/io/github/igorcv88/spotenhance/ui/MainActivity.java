@@ -19,6 +19,7 @@ import io.github.igorcv88.spotenhance.bootstrap.XposedEntry;
 import io.github.igorcv88.spotenhance.compat.ApkIdentity;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.compat.TargetResolver;
+import io.github.igorcv88.spotenhance.settings.ConfigTransport;
 import io.github.igorcv88.spotenhance.settings.Preferences;
 import io.github.igorcv88.spotenhance.telemetry.CompatibilityReport;
 import io.github.igorcv88.spotenhance.telemetry.FrameMetrics;
@@ -38,6 +39,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         current = Preferences.load(this);
+        ConfigTransport.revealToSpotify(this);
         float d = getResources().getDisplayMetrics().density;
         int pad = Math.round(16f * d);
 
@@ -80,6 +82,14 @@ public final class MainActivity extends Activity {
                 checked -> update(current.toBuilder().lyricsStyle(checked).build())));
         container.addView(buildToggle("Local Perfetto / frame diagnostics", current.diagnosticsEnabled,
                 checked -> update(current.toBuilder().diagnosticsEnabled(checked).build())));
+
+        container.addView(buildToggle("Test: Mix with local files (transitions are not saved)", current.mixLocalProbe,
+                checked -> update(current.toBuilder().mixLocalProbe(checked).build())));
+
+        Button adjustLibrary = new Button(this);
+        adjustLibrary.setText("Adjust library for Mix");
+        adjustLibrary.setOnClickListener(v -> startActivity(new Intent(this, LibraryActivity.class)));
+        container.addView(adjustLibrary);
 
         Button openLab = new Button(this);
         openLab.setText("Open Optical Calibration Lab");

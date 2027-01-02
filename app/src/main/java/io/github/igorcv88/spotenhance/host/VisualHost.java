@@ -21,7 +21,10 @@ import io.github.igorcv88.spotenhance.bootstrap.PageLifecycle;
 import io.github.igorcv88.spotenhance.compat.ReflectionProfile;
 import io.github.igorcv88.spotenhance.features.chrome.MiniPlayerChromeController;
 import io.github.igorcv88.spotenhance.features.chrome.NavbarChromeController;
+import io.github.igorcv88.spotenhance.features.chrome.OverlayChrome;
+import io.github.igorcv88.spotenhance.features.chrome.DrawerChrome;
 import io.github.igorcv88.spotenhance.features.headers.HeaderChrome;
+import io.github.igorcv88.spotenhance.features.sheets.SheetChrome;
 import io.github.igorcv88.spotenhance.glass.BackdropCoordinator;
 import io.github.igorcv88.spotenhance.glass.GlassRenderer;
 import io.github.igorcv88.spotenhance.glass.WindowGlassState;
@@ -44,6 +47,9 @@ public final class VisualHost implements PageLifecycle.Listener {
         final SurfaceDecorator decorator;
         final ViewTreeObserver.OnScrollChangedListener scrollWatcher;
         final View decorView;
+        final DrawerChrome drawer;
+        final OverlayChrome overlay;
+        final ViewTreeObserver.OnPreDrawListener frameWatcher;
         final ViewTreeObserver.OnGlobalLayoutListener layoutWatcher;
 
         WindowSession(
@@ -73,8 +79,19 @@ public final class VisualHost implements PageLifecycle.Listener {
                     ModuleLog.error("Header scroll pass failed", failure);
                 }
             };
+            this.drawer = new DrawerChrome(decorView);
+            this.overlay = new OverlayChrome(decorView);
+            this.frameWatcher = () -> {
+                try {
+                    drawer.frame();
+                } catch (Throwable failure) {
+                    ModuleLog.error("Side menu glass failed", failure);
+                }
+                return true;
+            };
             ViewTreeObserver vto = decorView.getViewTreeObserver();
             if (vto != null && vto.isAlive()) {
+                vto.addOnPreDrawListener(frameWatcher);
                 vto.addOnGlobalLayoutListener(layoutWatcher);
                 vto.addOnScrollChangedListener(scrollWatcher);
             }
@@ -85,14 +102,21 @@ public final class VisualHost implements PageLifecycle.Listener {
             miniPlayer.scanAndBindHierarchy(decorView, config);
             navbar.onImeStateChanged(ViewTreeAdapter.extractImeBottomInset(decorView) > 0, config);
             decorator.sync(HeaderChrome.SPECS, config);
+            if (config.isSurfaceEnabled(SheetChrome.SHEETS)) {
+                drawer.scan();
+                overlay.scan();
+            }
         }
 
         void destroy() {
             ViewTreeObserver vto = decorView.getViewTreeObserver();
             if (vto != null && vto.isAlive()) {
+                vto.removeOnPreDrawListener(frameWatcher);
                 vto.removeOnGlobalLayoutListener(layoutWatcher);
                 vto.removeOnScrollChangedListener(scrollWatcher);
             }
+            drawer.release();
+            overlay.release();
             decorator.release();
             navbar.restoreAll();
             miniPlayer.restoreAll();
@@ -139,14 +163,10 @@ public final class VisualHost implements PageLifecycle.Listener {
                 () -> miniHooks.forEach(XC_MethodHook.Unhook::unhook));
     }
 
-    public void onHostMiniBackgroundChanged(View container) {
-        onHostMiniBackgroundChanged(container, null);
-    }
-
-    private synchronized void onHostMiniBackgroundChanged(View container, Float cornerRadiusDp) {
+    public synchronized void onHostMiniBackgroundChanged(View container) {
         WindowSession session = sessionOf(container);
         if (session != null) {
-            session.miniPlayer.onHostBackgroundChanged(container, cornerRadiusDp, config);
+            session.miniPlayer.onHostBackgroundChanged(container, config);
         }
     }
 

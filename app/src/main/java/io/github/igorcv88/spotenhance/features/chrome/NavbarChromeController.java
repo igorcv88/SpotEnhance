@@ -1,11 +1,14 @@
 package io.github.igorcv88.spotenhance.features.chrome;
 
+import android.animation.ValueAnimator;
 import android.annotation.TargetApi;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
+import android.view.ViewGroup;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -25,7 +28,8 @@ import io.github.igorcv88.spotenhance.host.OriginalStateStore;
 import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 
 /**
- * Cosmetic controller for Spotify's bottom navigation bar and {@code MainLayoutGradientView}.
+ * Turns Spotify's bottom navigation bar into a floating glass capsule with a lighter pill behind the
+ * selected tab, and lightens {@code MainLayoutGradientView}.
  *
  * <p>Separates the opaque decorative dark gradient from the refractive {@link GlassSurface},
  * preserves 100% of navigation tabs (including {@code Create} and {@code Premium}), clicks, focus,
@@ -35,11 +39,22 @@ import io.github.igorcv88.spotenhance.host.ViewTreeAdapter;
 @TargetApi(33)
 public final class NavbarChromeController {
     public static final String SURFACE_NAME = "navbar";
+    /** Shared with the mini player, so both capsules line up. */
+    static final float SIDE_DP = 12f;
+    private static final float BOTTOM_DP = 10f;
+    private static final float PADDING_X_DP = 6f;
+    private static final float PADDING_Y_DP = 6f;
+    private static final float PILL_MARGIN_DP = 3f;
+    /** The bar repaints shortly after the page changes; the second look catches slow ones. */
+    private static final int[] LOOK_AGAIN_MS = {60, 350};
 
     private static final class BoundNav {
         final GlassSurface surface;
         final FrameScheduler scheduler = new FrameScheduler();
         boolean imeSuspended;
+        boolean tabsUnreadable;
+        TabStrip tabs;
+        int tabsWidth;
 
         BoundNav(GlassSurface surface) {
             this.surface = surface;
@@ -51,6 +66,7 @@ public final class NavbarChromeController {
     private final GlassRenderer renderer;
     private final FeatureHealth health;
     private final Map<View, BoundNav> boundNavBars = new WeakHashMap<>();
+    private final FloatingLayout floating = new FloatingLayout();
     private final Map<View, GradientDrawable> boundGradients = new WeakHashMap<>();
 
     public NavbarChromeController(
@@ -83,12 +99,40 @@ public final class NavbarChromeController {
         float density = navBar.getResources() != null
                 ? navBar.getResources().getDisplayMetrics().density
                 : 3.0f;
-        entry.surface.updateConfig(config, density, 0f, true);
+        floating.margins(navBar, Math.round(SIDE_DP * density), Math.round(BOTTOM_DP * density));
+        floating.padding(navBar, Math.round(PADDING_X_DP * density), Math.round(PADDING_Y_DP * density));
+        entry.surface.updateConfig(config, density, navBar.getHeight() / 2f, true);
+        BoundNav bound = entry;
+        for (int delay : LOOK_AGAIN_MS) navBar.postDelayed(() -> markSelectedTab(navBar, bound), delay);
         entry.surface.markBackdropDirty();
         if (!entry.imeSuspended) {
             coordinator.registerGlassHost(SURFACE_NAME, navBar);
             stateStore.decorate(navBar, entry.surface);
         }
+    }
+
+    private synchronized void markSelectedTab(View navBar, BoundNav entry) {
+        if (boundNavBars.get(navBar) != entry || entry.tabsUnreadable || entry.imeSuspended
+                || !(navBar instanceof ViewGroup bar) || navBar.getWidth() == 0) {
+            return;
+        }
+        float density = navBar.getResources().getDisplayMetrics().density;
+        TabStrip tabs;
+        try {
+            tabs = TabStrip.read(bar, density);
+        } catch (RuntimeException unreadable) {
+            entry.tabsUnreadable = true;
+            ModuleLog.error("Selected tab not readable; no pill", unreadable);
+            return;
+        }
+        if (tabs == null || tabs.equals(entry.tabs) && entry.tabsWidth == navBar.getWidth()) return;
+        boolean moved = entry.tabs != null && entry.tabsWidth == navBar.getWidth();
+        entry.tabs = tabs;
+        entry.tabsWidth = navBar.getWidth();
+        float cell = (navBar.getWidth() - navBar.getPaddingLeft() - navBar.getPaddingRight()) / (float) tabs.count();
+        float left = navBar.getPaddingLeft() + cell * tabs.selected();
+        float margin = PILL_MARGIN_DP * density;
+        entry.surface.setPill(left + margin, left + cell - margin, moved && ValueAnimator.areAnimatorsEnabled());
     }
 
     /**
@@ -142,13 +186,16 @@ public final class NavbarChromeController {
         if (nav != null) {
             bindNavigationBar(nav, config);
         }
-        View grad = ViewTreeAdapter.findFirstByEntryNames(windowRoot, ViewTreeAdapter.GRADIENT_IDS);
-        if (grad == null) {
-            grad = ViewTreeAdapter.findFirstByClassName(
-                    windowRoot, "com.spotify.mainlayout.ui.view.gradient.MainLayoutGradientView");
-        }
-        if (grad != null) {
+        boolean found = false;
+        for (String id : ViewTreeAdapter.GRADIENT_IDS) {
+            View grad = ViewTreeAdapter.findFirstByEntryNames(windowRoot, Collections.singleton(id));
+            if (grad == null) continue;
+            found = true;
             bindGradientScrim(grad, config);
+        }
+        if (!found) {
+            bindGradientScrim(ViewTreeAdapter.findFirstByClassName(
+                    windowRoot, "com.spotify.mainlayout.ui.view.gradient.MainLayoutGradientView"), config);
         }
     }
 
@@ -196,6 +243,7 @@ public final class NavbarChromeController {
             if (v != null) {
                 coordinator.unregisterGlassHost(v);
                 stateStore.restore(v);
+                floating.restore(v);
             }
         }
 
