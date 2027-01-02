@@ -64,7 +64,12 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
 
     @Override
     public void onActivityResumed(Activity activity) {
-        if (!TARGET.equals(activity.getClass().getName()) || sessions.containsKey(activity)) return;
+        if (!TARGET.equals(activity.getClass().getName())) return;
+        Session existing = sessions.get(activity);
+        if (existing != null) {
+            existing.dirty = true;
+            return;
+        }
         Session session = new Session(activity.getWindow().getDecorView());
         sessions.put(activity, session);
         session.root.getViewTreeObserver().addOnPreDrawListener(session);
@@ -72,14 +77,14 @@ public final class ExpandedNowPlayingController implements PageLifecycle.Listene
     }
 
     @Override
-    public void onActivityPaused(Activity activity) {
+    public void onActivityStopped(Activity activity) {
         Session session = sessions.remove(activity);
         if (session != null) session.close();
     }
 
     @Override
     public void onActivityDestroyed(Activity activity) {
-        onActivityPaused(activity);
+        onActivityStopped(activity);
     }
 
     private final class Session implements ViewTreeObserver.OnPreDrawListener,

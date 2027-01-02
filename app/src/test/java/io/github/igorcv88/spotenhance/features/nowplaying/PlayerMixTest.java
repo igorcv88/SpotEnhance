@@ -124,7 +124,7 @@ public final class PlayerMixTest {
     }
 
     @Test
-    public void coverFillsTheTopAndIsGivenBackOnPause() throws Exception {
+    public void coverFillsTheTopSurvivesPauseOverlayAndRestoresOnStop() throws Exception {
         controller.onActivityResumed(activity);
         settle();
 
@@ -135,7 +135,12 @@ public final class PlayerMixTest {
         assertTrue("the cover itself", Color.red(top) > 240 && Color.blue(top) < 20);
         assertTrue("its colour, darker, behind the controls", Color.red(bottom) > 90 && Color.red(bottom) < 200);
 
+        // Translucent Queue or Share activities pause NowPlayingActivity while it stays visible behind.
         controller.onActivityPaused(activity);
+        assertTrue("backdrop must stay active behind Queue/Share overlays", page.getBackground() instanceof PlayerBackdrop);
+        assertEquals(0, first.getTransitionAlpha(), 0);
+
+        controller.onActivityStopped(activity);
         assertSame(nativePage, page.getBackground());
         assertEquals(1, first.getTransitionAlpha(), 0);
         assertEquals(1, second.getTransitionAlpha(), 0);
@@ -164,7 +169,7 @@ public final class PlayerMixTest {
         MixSignal.end();
         frame();
         assertSame(blue, backdrop.target());
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 
     @Test
@@ -183,7 +188,7 @@ public final class PlayerMixTest {
             assertFalse(red.looksLike(backdrop.target()));
         } finally {
             MixSignal.end();
-            controller.onActivityPaused(activity);
+            controller.onActivityStopped(activity);
         }
     }
 
@@ -197,7 +202,7 @@ public final class PlayerMixTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ExpandedNowPlayingController.HOLD_MS + 10));
         frame();
         assertSame(nativePage, page.getBackground());
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 
     /** Like the fade of the host's image loader, which is no platform class. */
@@ -217,7 +222,7 @@ public final class PlayerMixTest {
         settle();
         assertTrue(page.getBackground() instanceof PlayerBackdrop);
         assertEquals("the native cover never shows on top", 0, first.getTransitionAlpha(), 0);
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 
     @Test
@@ -264,7 +269,7 @@ public final class PlayerMixTest {
         assertTrue(((PlayerBackdrop) page.getBackground()).bubbles()
                 .contains(new GlassPlate.Bubble(12, 12, 0.5f)));
         colourAt(10);
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
         assertNull(close.getBackground());
         assertSame(own, controls.getBackground());
     }
@@ -284,6 +289,38 @@ public final class PlayerMixTest {
     }
 
     @Test
+    public void expandedConnectAndJamButtonsKeepBubbleCenteredOnLeadingIcon() {
+        FrameLayout row = new FrameLayout(activity);
+        page.addView(row);
+        row.layout(0, 0, 400, 48);
+        androidx.compose.ui.platform.ComposeView connect =
+                new androidx.compose.ui.platform.ComposeView(activity);
+        row.addView(connect);
+
+        // Idle square 48x48 button at left=8 -> center at 8 + 24 = 32
+        connect.layout(8, 0, 56, 48);
+        assertEquals(java.util.List.of(new GlassPlate.Bubble(32, 24, 1)),
+                GlassPlate.buttonsOf(row, page));
+
+        // Short Jam label (68dp wide) -> leading icon center stays at 8 + 24 = 32
+        connect.layout(8, 0, 76, 48);
+        assertEquals(java.util.List.of(new GlassPlate.Bubble(32, 24, 1)),
+                GlassPlate.buttonsOf(row, page));
+
+        // Long Bluetooth / Connecting... label (160dp wide) -> leading icon center stays at 8 + 24 = 32
+        connect.layout(8, 0, 168, 48);
+        assertEquals(java.util.List.of(new GlassPlate.Bubble(32, 24, 1)),
+                GlassPlate.buttonsOf(row, page));
+
+        // RTL layout mirrors the leading icon to the right side of the expanded button.
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        connect.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        connect.layout(232, 0, 392, 48);
+        assertEquals(java.util.List.of(new GlassPlate.Bubble(368, 24, 1)),
+                GlassPlate.buttonsOf(row, page));
+    }
+
+    @Test
     public void theCoverReachesDownToTheControls() throws Exception {
         controller.onActivityResumed(activity);
         settle();
@@ -294,7 +331,7 @@ public final class PlayerMixTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ExpandedNowPlayingController.MIX_BLEND_MS + 200));
         frame();
         assertTrue("the cover itself", Color.blue(colourAt(HEIGHT / 2)) > 240);
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 
     @Test
@@ -318,7 +355,7 @@ public final class PlayerMixTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1500));
         frame();
         assertFalse(backdrop.showsLabel());
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 
     @Test
@@ -328,7 +365,7 @@ public final class PlayerMixTest {
         frame();
         assertSame(nativePage, page.getBackground());
         assertEquals(1, first.getTransitionAlpha(), 0);
-        controller.onActivityPaused(activity);
+        controller.onActivityStopped(activity);
     }
 
     @Test

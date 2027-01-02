@@ -46,6 +46,7 @@ public final class SurfaceDecorator {
         final int id;
         final DecorationSpec spec;
         final GlassSurface glass;
+        final HeaderUnderlay underlay;
         final BackdropCoordinator coordinator;
         final FrameScheduler scheduler = new FrameScheduler();
 
@@ -53,6 +54,8 @@ public final class SurfaceDecorator {
             this.view = view;
             this.id = view.getId();
             this.spec = spec;
+            underlay = "header".equals(spec.surface()) && spec.cornerRadiusDp() == 0f
+                    ? new HeaderUnderlay(view) : null;
             this.coordinator = coordinators.computeIfAbsent(spec.region(),
                     region -> new BackdropCoordinator(windowRoot, health, frameMetrics, glassState));
             this.glass = new GlassSurface(spec.surface(), coordinator, renderer);
@@ -95,15 +98,22 @@ public final class SurfaceDecorator {
 
     public void sync(List<DecorationSpec> specs, ConfigSnapshot config) {
         Map<Integer, DecorationSpec> byId = new LinkedHashMap<>();
+        DecorationSpec appBarFallback = null;
         for (DecorationSpec spec : specs) {
             if (config == null || !config.isSurfaceEnabled(spec.surface())) continue;
+            if (appBarFallback == null && "header".equals(spec.surface())
+                    && spec.entryNames().contains("app_bar")) {
+                appBarFallback = spec;
+            }
             for (String name : spec.entryNames()) {
                 int id = ViewTreeAdapter.identifier(windowRoot, name);
                 if (id != 0) byId.putIfAbsent(id, spec);
             }
         }
         Map<View, DecorationSpec> wanted = new LinkedHashMap<>();
-        if (!byId.isEmpty()) collect(windowRoot, byId, wanted);
+        if (!byId.isEmpty() || appBarFallback != null) {
+            collect(windowRoot, byId, appBarFallback, wanted);
+        }
 
         for (Binding binding : new ArrayList<>(bindings.values())) {
             if (binding.id != binding.view.getId() || wanted.get(binding.view) != binding.spec) {
@@ -140,6 +150,7 @@ public final class SurfaceDecorator {
         binding.glass.updateConfig(config, density, binding.spec.cornerRadiusDp() * density, true);
         binding.coordinator.registerGlassHost(binding.spec.surface(), binding.view);
         store.decorate(binding.view, binding.glass);
+        if (binding.underlay != null) binding.underlay.sync();
         binding.glass.markBackdropDirty();
     }
 
@@ -148,21 +159,31 @@ public final class SurfaceDecorator {
         if (binding == null) return;
         view.removeOnAttachStateChangeListener(binding);
         binding.scheduler.detach();
+        if (binding.underlay != null) binding.underlay.release();
         binding.coordinator.unregisterGlassHost(view);
         store.restore(view);
         binding.glass.release();
     }
 
-    private void collect(View view, Map<Integer, DecorationSpec> byId, Map<View, DecorationSpec> out) {
+    private void collect(View view, Map<Integer, DecorationSpec> byId,
+            DecorationSpec appBarFallback, Map<View, DecorationSpec> out) {
         if (view.getVisibility() != View.VISIBLE) return;
         DecorationSpec spec = byId.get(view.getId());
+        // Library variants can use their own id for the Material app bar.
+        if (spec == null && appBarFallback != null && view instanceof ViewGroup && view.getHeight() > 0
+                && view.getWidth() >= windowRoot.getWidth() * .85f
+                && isA(view, "com.google.android.material.appbar.AppBarLayout")
+                && ViewTreeAdapter.computeWindowRect(view).top
+                        <= 160f * view.getResources().getDisplayMetrics().density) {
+            spec = appBarFallback;
+        }
         if (spec != null && accepts(view, spec)) {
             out.put(view, spec);
             return;
         }
         if (!(view instanceof ViewGroup group) || holdsRecycledContent(view)) return;
         for (int i = 0; i < group.getChildCount(); i++) {
-            collect(group.getChildAt(i), byId, out);
+            collect(group.getChildAt(i), byId, appBarFallback, out);
         }
     }
 
@@ -209,7 +230,7 @@ public final class SurfaceDecorator {
         return true;
     }
 
-    private static boolean isA(View view, String className) {
+    static boolean isA(View view, String className) {
         for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
             if (className.equals(type.getName())) return true;
         }
