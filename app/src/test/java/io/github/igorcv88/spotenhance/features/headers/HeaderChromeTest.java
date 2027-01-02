@@ -78,6 +78,48 @@ public final class HeaderChromeTest {
     }
 
     @Test
+    public void libraryListScrollsUnderBarWithoutMovingItsFirstItemAndRestores() {
+        Drawable nativePage = solid();
+        root.setBackground(nativePage);
+        AppBarLayout bar = add(root, new AppBarLayout(activity), View.generateViewId(), null, 120);
+        RecyclerView list = add(root, new RecyclerView(activity), View.generateViewId(), null, 2000);
+        ((FrameLayout.LayoutParams) list.getLayoutParams()).topMargin = 120;
+        list.setPadding(8, 16, 8, 22);
+        list.setClipToPadding(true);
+        resume(ON);
+        layout();
+        frame();
+        scroll();
+        assertTrue(bar.getBackground() instanceof GlassSurface);
+        assertEquals(0, list.getTop());
+        assertEquals(136, list.getPaddingTop());
+        assertEquals(2120, list.getBottom());
+        assertFalse(list.getClipToPadding());
+        assertEquals(0xff000000, ((ColorDrawable) root.getBackground()).getColor());
+        host.onActivityStopped(activity);
+        layout();
+        assertEquals(120, list.getTop());
+        assertEquals(16, list.getPaddingTop());
+        assertEquals(22, list.getPaddingBottom());
+        assertTrue(list.getClipToPadding());
+        assertSame(nativePage, root.getBackground());
+    }
+
+    @Test
+    public void overlayDoesNotDoubleInsetListOrRecolorArtwork() {
+        ColorDrawable artwork = new ColorDrawable(0xff192b24);
+        RecyclerView list = add(root, new RecyclerView(activity), View.generateViewId(), artwork, 2000);
+        list.setPadding(0, 120, 0, 10);
+        add(root, new FrameLayout(activity), R.id.toolbar_wrapper, solid(), 120);
+        resume(ON);
+        scroll();
+        assertSame(artwork, list.getBackground());
+        assertEquals(120, list.getPaddingTop());
+        assertEquals(0, ((FrameLayout.LayoutParams) list.getLayoutParams()).topMargin);
+        host.onActivityStopped(activity);
+    }
+
+    @Test
     public void searchAppBarBecomesGlassAndStopRestoresIt() {
         Drawable nativeBar = solid();
         AppBarLayout bar = add(root, new AppBarLayout(activity), R.id.browse_app_bar, nativeBar, 120);

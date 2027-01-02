@@ -44,6 +44,7 @@ public final class GlassSurface extends Drawable {
     private int surfaceAlpha = 255;
     private boolean configured;
     private boolean failed;
+    private HeaderBlur headerBlur;
     private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float pillLeft;
     private float pillRight;
@@ -185,6 +186,11 @@ public final class GlassSurface extends Drawable {
             if (frame == null) coordinator.releaseLens(host);
         }
 
+        if ("header".equals(surfaceName) && cornerRadiusPx == 0f) {
+            if (headerBlur == null) headerBlur = new HeaderBlur();
+            headerBlur.draw(canvas, bounds, windowRect, frame, density);
+            return;
+        }
         renderer.render(surfaceName, canvas, bounds, windowRect, frame, material, cornerRadii, lensState, vsyncNs);
     }
 
@@ -212,6 +218,7 @@ public final class GlassSurface extends Drawable {
 
     public void release() {
         if (pillMove != null) pillMove.cancel();
+        if (headerBlur != null) headerBlur.release();
         lensState.release();
     }
 }

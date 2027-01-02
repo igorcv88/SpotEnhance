@@ -46,6 +46,7 @@ public final class SurfaceDecorator {
         final int id;
         final DecorationSpec spec;
         final GlassSurface glass;
+        final HeaderUnderlay underlay;
         final BackdropCoordinator coordinator;
         final FrameScheduler scheduler = new FrameScheduler();
 
@@ -53,6 +54,8 @@ public final class SurfaceDecorator {
             this.view = view;
             this.id = view.getId();
             this.spec = spec;
+            underlay = "header".equals(spec.surface()) && spec.cornerRadiusDp() == 0f
+                    ? new HeaderUnderlay(view) : null;
             this.coordinator = coordinators.computeIfAbsent(spec.region(),
                     region -> new BackdropCoordinator(windowRoot, health, frameMetrics, glassState));
             this.glass = new GlassSurface(spec.surface(), coordinator, renderer);
@@ -140,6 +143,7 @@ public final class SurfaceDecorator {
         binding.glass.updateConfig(config, density, binding.spec.cornerRadiusDp() * density, true);
         binding.coordinator.registerGlassHost(binding.spec.surface(), binding.view);
         store.decorate(binding.view, binding.glass);
+        if (binding.underlay != null) binding.underlay.sync();
         binding.glass.markBackdropDirty();
     }
 
@@ -148,6 +152,7 @@ public final class SurfaceDecorator {
         if (binding == null) return;
         view.removeOnAttachStateChangeListener(binding);
         binding.scheduler.detach();
+        if (binding.underlay != null) binding.underlay.release();
         binding.coordinator.unregisterGlassHost(view);
         store.restore(view);
         binding.glass.release();
@@ -156,6 +161,17 @@ public final class SurfaceDecorator {
     private void collect(View view, Map<Integer, DecorationSpec> byId, Map<View, DecorationSpec> out) {
         if (view.getVisibility() != View.VISIBLE) return;
         DecorationSpec spec = byId.get(view.getId());
+        // Library variants can use their own id for the Material app bar.
+        if (spec == null && view instanceof ViewGroup && view.getHeight() > 0
+                && view.getWidth() >= windowRoot.getWidth() * .85f
+                && isA(view, "com.google.android.material.appbar.AppBarLayout")) {
+            for (DecorationSpec candidate : byId.values()) {
+                if ("header".equals(candidate.surface()) && candidate.entryNames().contains("app_bar")) {
+                    spec = candidate;
+                    break;
+                }
+            }
+        }
         if (spec != null && accepts(view, spec)) {
             out.put(view, spec);
             return;
@@ -209,7 +225,7 @@ public final class SurfaceDecorator {
         return true;
     }
 
-    private static boolean isA(View view, String className) {
+    static boolean isA(View view, String className) {
         for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
             if (className.equals(type.getName())) return true;
         }
